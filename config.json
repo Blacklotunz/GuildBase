@@ -5,7 +5,7 @@
     "region": "eu",
     "ruleset": "PvP"
   },
-  "locale": "it_IT",
+  "locale": "en_US",
   "namespace": "profile-forever-eu",
   "retention_days": 30,
   "event_days": 7,

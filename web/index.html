@@ -32,6 +32,29 @@
     <main class="wrap">
       <div id="source-status" class="source-status" role="status" hidden></div>
 
+      <nav class="tabs" aria-label="Sezioni della gilda" role="tablist">
+        <button id="tab-dashboard" role="tab" aria-selected="true" aria-controls="panel-dashboard" tabindex="0">Bacheca</button>
+        <button id="tab-professions" role="tab" aria-selected="false" aria-controls="panel-professions" tabindex="-1">Professioni</button>
+      </nav>
+      <div id="panel-dashboard" role="tabpanel" aria-labelledby="tab-dashboard">
+      <section class="section" aria-labelledby="personal-title">
+        <div class="section__heading"><h2 id="personal-title">I miei personaggi</h2></div>
+        <p class="detail-empty">Una preferenza di questo browser: nessun account o verifica di proprietà.</p>
+        <div id="personal-list" class="roster-list"></div>
+        <button id="edit-personal" class="action-button" type="button">Modifica i miei personaggi</button>
+        <form id="personal-picker" hidden>
+          <fieldset><legend>Scegli uno o più personaggi</legend><div id="personal-options"></div></fieldset>
+          <div class="picker-actions"><button class="action-button" type="submit">Salva selezione</button><button id="dismiss-personal" class="action-button" type="button">Non ora</button></div>
+          <p id="selection-status" role="status"></p>
+        </form>
+      </section>
+
+      <section class="section" aria-labelledby="today-title">
+        <h2 id="today-title">Cosa è cambiato oggi</h2>
+        <p class="detail-empty">Incrementi osservati tra scansioni · giorno di Europe/Rome</p>
+        <div id="today-list" class="timeline" aria-live="polite"></div>
+      </section>
+
       <section class="section news" aria-labelledby="news-title">
         <div class="section__heading">
           <div>
@@ -58,6 +81,12 @@
         <div id="level-filters" class="filters" aria-label="Filtra per fascia di livello"></div>
         <div class="roster-legend" aria-hidden="true"><span>Personaggio</span><span>Liv.</span></div>
         <div id="roster-list" class="roster-list" aria-live="polite"></div>
+      </section>
+      </div>
+      <section id="panel-professions" role="tabpanel" aria-labelledby="tab-professions" hidden class="section">
+        <h2>Professioni</h2>
+        <p id="profession-coverage" class="detail-empty"></p>
+        <div id="profession-list" class="roster-list"></div>
       </section>
     </main>
 

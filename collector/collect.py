@@ -29,17 +29,37 @@ DEFAULT_CONFIG = ROOT / "config.json"
 DEFAULT_STATE = ROOT / "state" / "latest.json"
 DEFAULT_OUTPUT = ROOT / "dist" / "data" / "site.json"
 SOURCE = "Blizzard Profile API"
+PROFESSIONS = {164: "Blacksmithing", 165: "Leatherworking", 171: "Alchemy",
+               182: "Herbalism", 186: "Mining", 197: "Tailoring", 202: "Engineering",
+               333: "Enchanting", 393: "Skinning", 185: "Cooking", 129: "First Aid",
+               356: "Fishing"}
+LEGACY_PROFESSIONS = {"Forgiatura": 164, "Conciatura": 165, "Alchimia": 171,
+    "Erbalismo": 182, "Estrazione": 186, "Sartoria": 197, "Ingegneria": 202,
+    "Incantamento": 333, "Scuoiatura": 393, "Cucina": 185, "Primo Soccorso": 129,
+    "Pesca": 356, **{name: key for key, name in PROFESSIONS.items()}}
+
+
+def profession_key(item):
+    return str(item.get("id") or LEGACY_PROFESSIONS.get(item.get("name")) or item.get("name"))
+
+
+def english_profession(item):
+    value = copy.deepcopy(item)
+    key = profession_key(value)
+    if key.isdigit() and int(key) in PROFESSIONS:
+        value["name"] = PROFESSIONS[int(key)]
+    return value
 
 CLASS_COLORS = {
-    1: ("Guerriero", "warrior", "#c79c6e"),
-    2: ("Paladino", "paladin", "#f58cba"),
-    3: ("Cacciatore", "hunter", "#abd473"),
-    4: ("Ladro", "rogue", "#fff569"),
-    5: ("Sacerdote", "priest", "#f4f4f4"),
-    7: ("Sciamano", "shaman", "#4d7cff"),
-    8: ("Mago", "mage", "#69ccf0"),
-    9: ("Stregone", "warlock", "#9482c9"),
-    11: ("Druido", "druid", "#ff7d0a"),
+    1: ("Warrior", "warrior", "#c79c6e"),
+    2: ("Paladin", "paladin", "#f58cba"),
+    3: ("Hunter", "hunter", "#abd473"),
+    4: ("Rogue", "rogue", "#fff569"),
+    5: ("Priest", "priest", "#f4f4f4"),
+    7: ("Shaman", "shaman", "#4d7cff"),
+    8: ("Mage", "mage", "#69ccf0"),
+    9: ("Warlock", "warlock", "#9482c9"),
+    11: ("Druid", "druid", "#ff7d0a"),
 }
 
 
@@ -162,7 +182,7 @@ def class_value(character: dict[str, Any]) -> dict[str, Any] | None:
     fallback = CLASS_COLORS.get(int(class_id), (raw.get("name") or "Sconosciuta", "unknown", "#9ba4b0"))
     return {
         "id": int(class_id),
-        "name": raw.get("name") or fallback[0],
+        "name": fallback[0],
         "slug": fallback[1],
         "color": fallback[2],
     }
@@ -200,12 +220,12 @@ def profession_list(payload: dict[str, Any], key: str, observed_at: str) -> list
         current = active.get("skill_points")
         maximum = active.get("max_skill_points")
         name = profession.get("name")
-        if name and isinstance(current, int):
+        if name:
             output.append(
                 {
                     "id": profession.get("id"),
-                    "name": name,
-                    "current": current,
+                    "name": PROFESSIONS.get(profession.get("id"), name),
+                    "current": current if isinstance(current, int) else None,
                     "max": maximum if isinstance(maximum, int) else None,
                     "observed_at": observed_at,
                 }
@@ -226,6 +246,7 @@ def equipment_list(payload: dict[str, Any]) -> list[dict[str, Any]] | None:
                     "slot": slot,
                     "item_id": item["id"],
                     "name": equipped.get("name") or str(item["id"]),
+                    "name_locale": "en_US",
                 }
             )
     return sorted(output, key=lambda item: item["slot"])
@@ -240,7 +261,7 @@ def append_event(
     state: dict[str, Any], member: dict[str, Any], kind: str, before: Any, after: Any,
     observed_at: str, label: str, detail: dict[str, Any] | None = None,
 ) -> None:
-    identifier = event_id(member["id"], kind, before, after)
+    identifier = event_id(member["id"], kind, before, [after, observed_at])
     if any(event["id"] == identifier for event in state["events"]):
         return
     state["events"].append(
@@ -276,7 +297,9 @@ def merge_member(
         append_event(
             state, incoming, "level", previous.get("level"), incoming["level"], observed_at,
             f"{incoming['name']} è passato dal livello {previous.get('level')} al {incoming['level']}",
+            {"observed_since": previous.get("freshness", {}).get("roster") or previous.get("last_seen_at")},
         )
+    member["has_comparison"] = bool(previous)
     member.update(incoming)
     member["last_seen_at"] = observed_at
     member["freshness"]["roster"] = observed_at
@@ -288,15 +311,20 @@ def merge_member(
     ):
         primaries = profession_list(professions.data, "primaries", observed_at)
         secondaries = profession_list(professions.data, "secondaries", observed_at)
-        old_by_id = {str(item.get("id") or item["name"]): item for item in member["primary_professions"]}
-        for item in primaries:
-            old = old_by_id.get(str(item.get("id") or item["name"]))
-            if old and old.get("current") != item["current"]:
+        old_by_id = {profession_key(item): item for item in
+                     member["primary_professions"] + member["secondary_professions"]}
+        for index, item in enumerate(primaries + secondaries):
+            old = old_by_id.get(profession_key(item))
+            if item["current"] is None and old:
+                item.update(english_profession(old))
+                continue
+            if old and isinstance(old.get("current"), int) and isinstance(item["current"], int) and old["current"] != item["current"]:
                 append_event(
-                    state, incoming, f"profession:{item['name']}", old.get("current"),
+                    state, incoming, f"profession:{profession_key(item)}", old.get("current"),
                     item["current"], observed_at,
                     f"{incoming['name']} ha portato {item['name']} da {old.get('current')} a {item['current']}",
-                    {"profession": item["name"]},
+                    {"profession": item["name"], "profession_id": item.get("id"),
+                     "observed_since": old.get("observed_at")},
                 )
         member["primary_professions"] = primaries
         member["secondary_professions"] = secondaries
@@ -315,7 +343,8 @@ def merge_member(
                             state, incoming, f"equipment:{slot}", old.get("item_id"),
                             item["item_id"], observed_at,
                             f"{incoming['name']} ha cambiato equipaggiamento",
-                            {"slot": slot, "before_name": old.get("name"), "after_name": item["name"]},
+                            {"slot": slot, "before_name": old.get("name") if old.get("name_locale") == "en_US" else f"Item #{old['item_id']}",
+                             "after_name": item["name"], "names_locale": "en_US"},
                         )
             member["equipment"] = current_equipment
             member["freshness"]["equipment"] = observed_at
@@ -353,10 +382,22 @@ def public_projection(
 ) -> dict[str, Any]:
     event_cutoff = now - timedelta(days=config["event_days"])
     events = [
-        event for event in state["events"]
+        copy.deepcopy(event) for event in state["events"]
         if (parse_time(event.get("observed_at")) or event_cutoff) >= event_cutoff
     ]
     events.sort(key=lambda item: item["observed_at"], reverse=True)
+    for event in events:
+        if event["kind"].startswith("profession:"):
+            detail = event.setdefault("detail", {})
+            key = detail.get("profession_id") or LEGACY_PROFESSIONS.get(detail.get("profession"))
+            name = PROFESSIONS.get(key, detail.get("profession", "Profession"))
+            detail["profession"] = name
+            event["label"] = f"{event['member_name']} ha portato {name} da {event['before']} a {event['after']}"
+        if event["kind"].startswith("equipment:") and event.get("detail", {}).get("names_locale") != "en_US":
+            # Legacy item translations cannot be reconstructed without an item lookup.
+            # Keep the original IDs visible rather than displaying translated names.
+            event["detail"]["before_name"] = f"Item #{event['before']}"
+            event["detail"]["after_name"] = f"Item #{event['after']}"
     members = []
     for stored in state["members"].values():
         member_events = [event for event in events if event["member_id"] == stored["id"]]
@@ -365,11 +406,11 @@ def public_projection(
                 "id": stored["id"],
                 "slug": stored["slug"],
                 "name": stored["name"],
-                "class": stored["class"],
+                "class": {**stored["class"], "name": CLASS_COLORS.get(stored["class"]["id"], (stored["class"]["name"],))[0]},
                 "level": stored["level"],
                 "details_eligible": stored.get("details_eligible", stored["level"] >= 10),
-                "primary_professions": stored.get("primary_professions", []),
-                "secondary_professions": stored.get("secondary_professions", []),
+                "primary_professions": [english_profession(p) for p in stored.get("primary_professions", [])],
+                "secondary_professions": [english_profession(p) for p in stored.get("secondary_professions", [])],
                 "progress_7d": [
                     event for event in member_events if not event["kind"].startswith("equipment:")
                 ],
@@ -387,7 +428,9 @@ def public_projection(
         "last_success_at": state.get("last_success_at"),
         "member_count": len(members),
         "scan": {"source": SOURCE, "status": scan_status, "message": message},
-        "events": events[:20],
+        "events": events,
+        "history": {"has_comparison": any(m.get("has_comparison") for m in state["members"].values())
+                    or len([s for s in state["scans"] if s.get("status") in {"ok", "partial"} and s.get("members_received")]) > 1},
         "members": members,
         "retention_days": config["retention_days"],
     }

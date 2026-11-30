@@ -27,9 +27,22 @@ Apri `http://localhost:8080`. Alla prima scansione valida compare subito il rost
 
 ```powershell
 python -m unittest discover -s tests -v
+node --test tests/dashboard.test.cjs
 ```
 
 La suite copre: prima scansione, aumento di livello e professione, scansione identica, errore parziale e fonte irraggiungibile. I fixture sono sintetici e rimangono dentro `tests/`.
+
+## Bacheca e professioni
+
+L’interfaccia resta italiana; il collector richiede i dati di gioco con locale `en_US`. Professioni e classi vengono normalizzate per ID anche per osservazioni storiche localizzate. I vecchi nomi di oggetti non traducibili senza un nuovo recupero sono mostrati con il loro ID originale (`Item #…`); i nuovi cambi mostrano i nomi inglesi recuperati dalla fonte.
+
+“Cosa è cambiato oggi” filtra gli incrementi osservati per il giorno di Europe/Rome, inclusa l’ora legale. Le variazioni confrontano osservazioni valide successive, anche attraverso mezzanotte o errori intermedi. La prima osservazione è una baseline. Le professioni secondarie sono incluse e il confronto avviene per ID, non per nome tradotto. Non vengono inventati orari di gioco.
+
+“I miei personaggi” salva gli ID scelti soltanto nel localStorage del browser. È possibile scegliere più personaggi, modificare o rimandare la selezione. Il personaggio con livello più alto resta in evidenza; gli altri sono espandibili. A parità di livello si ordinano per nome, poi ID. Non è una verifica di proprietà né un collegamento tra account.
+
+La scheda “Professioni” usa soltanto il JSON già caricato e include tutta la gilda: primarie, secondarie, tutti i primi a pari merito e classifiche per punteggio attuale. Valori sconosciuti e zero restano distinti; le osservazioni conservate o più vecchie di sei ore sono segnalate come non aggiornate. I personaggi senza dati disponibili non sono dichiarati privi di professioni.
+
+Verifica browser facoltativa: installa `playwright-core` in un ambiente di test, rendilo disponibile tramite `NODE_PATH` ed esegui `node tests/browser.cjs`. Usa Microsoft Edge già installato (o `EDGE_EXECUTABLE`) e fixture serviti solo su loopback, senza richieste Blizzard. Controlla selezione/reload, tastiera, schede e layout a 320, 390 e 1280 px.
 
 ## Aggiornamento e pubblicazione
 

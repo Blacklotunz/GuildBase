@@ -70,7 +70,7 @@ class CollectorTests(unittest.TestCase):
         changed = copy.deepcopy(MEMBER)
         changed["level"] = 26
         merge_member(state, changed, "2026-11-22T15:00:00Z", professions(100), equipment())
-        self.assertEqual({event["kind"] for event in state["events"]}, {"level", "profession:Forgiatura"})
+        self.assertEqual({event["kind"] for event in state["events"]}, {"level", "profession:164"})
 
     def test_identical_scan_does_not_duplicate_events(self):
         state = self.first_state()
@@ -111,6 +111,49 @@ class CollectorTests(unittest.TestCase):
             path = Path(directory) / "nested" / "value.json"
             write_json(path, {"ok": True})
             self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"ok": True})
+
+    def test_locale_migration_preserves_identity_and_does_not_emit_changes(self):
+        state = self.first_state()
+        translated = professions()
+        translated.data["primaries"][0]["profession"]["name"] = "Blacksmithing"
+        translated.data["secondaries"][0]["profession"]["name"] = "Cooking"
+        merge_member(state, MEMBER, "2026-11-23T00:05:00Z", translated, equipment())
+        self.assertEqual(state["events"], [])
+        self.assertEqual(len(state["members"]["101"]["primary_professions"]), 1)
+        self.assertEqual(state["members"]["101"]["primary_professions"][0]["id"], 164)
+
+    def test_secondary_gain_after_failure_uses_previous_valid_observation(self):
+        state = self.first_state()
+        merge_member(state, MEMBER, "2026-11-22T23:00:00Z", result({}, ok=False), equipment())
+        updated = professions()
+        updated.data["secondaries"][0]["skill_points"] = 50
+        merge_member(state, MEMBER, "2026-11-23T00:05:00Z", updated, equipment())
+        event = state["events"][0]
+        self.assertEqual(event["kind"], "profession:185")
+        self.assertEqual(event["detail"]["profession"], "Cooking")
+        self.assertEqual(event["detail"]["observed_since"], "2026-11-22T12:00:00Z")
+        merge_member(state, MEMBER, "2026-11-23T03:05:00Z", updated, equipment())
+        self.assertEqual(len(state["events"]), 1)
+
+    def test_missing_skill_keeps_previous_value_and_original_timestamp(self):
+        state = self.first_state()
+        updated = professions()
+        del updated.data["primaries"][0]["skill_points"]
+        merge_member(state, MEMBER, "2026-11-23T00:05:00Z", updated, equipment())
+        skill = state["members"]["101"]["primary_professions"][0]
+        self.assertEqual(skill["current"], 92)
+        self.assertEqual(skill["observed_at"], "2026-11-22T12:00:00Z")
+        self.assertEqual(state["events"], [])
+
+    def test_legacy_event_names_are_english_and_full_history_is_public(self):
+        state = self.first_state()
+        state["events"] = [{"id": str(i), "member_id": "101", "member_name": "Muriz Zone",
+            "kind": "profession:Forgiatura", "before": i, "after": i+1,
+            "label": "legacy", "observed_at": "2026-11-22T12:00:00Z", "detail": {"profession": "Forgiatura"}}
+            for i in range(30)]
+        public = public_projection(state, CONFIG, NOW, "ok", "ok")
+        self.assertEqual(len(public["events"]), 30)
+        self.assertEqual(public["events"][0]["detail"]["profession"], "Blacksmithing")
 
     def scan_responses(self):
         return {
