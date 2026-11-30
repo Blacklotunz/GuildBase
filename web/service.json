@@ -1,3 +1,4 @@
 {
-  "api_url": "https://guildbase-api.personal-migration.workers.dev"
+  "api_url": "https://guildbase-api.personal-migration.workers.dev",
+  "auth_mode": "battlenet"
 }

@@ -1,5 +1,8 @@
 /* Published game data; local preferences and authenticated shared writes stay separate. */
 const SELECTION_KEY = "guildbase.characters.v1";
+const ACCOUNT_MODE=typeof location!=="undefined"&&location.pathname.startsWith('/app/');
+// Relative on Pages; the personal Worker proxies the same public JSON under /app/.
+const DATA_ROOT='';
 const ENGLISH_PROFESSIONS = {129:"First Aid",164:"Blacksmithing",165:"Leatherworking",171:"Alchemy",182:"Herbalism",185:"Cooking",186:"Mining",197:"Tailoring",202:"Engineering",333:"Enchanting",356:"Fishing",393:"Skinning"};
 const LEGACY_NAMES={"Primo Soccorso":129,Forgiatura:164,Conciatura:165,Alchimia:171,Erbalismo:182,Cucina:185,Estrazione:186,Sartoria:197,Ingegneria:202,Incantamento:333,Pesca:356,Scuoiatura:393};
 const ENGLISH_CLASSES={1:"Warrior",2:"Paladin",3:"Hunter",4:"Rogue",5:"Priest",7:"Shaman",8:"Mage",9:"Warlock",11:"Druid"};
@@ -159,7 +162,7 @@ function renderPersonal() {
   if(main){target.append(characterCard(main,"Principale",true));for(const member of selected.filter(m=>m!==main))target.append(characterCard(member,"Alt selezionato"));}
   else target.append(empty("Nessun personaggio selezionato nel roster. Usa il pulsante qui sotto per scegliere."));
   $("#edit-selection").textContent=selected.length?"Modifica selezione e principale":"Scegli i personaggi";
-  $("#preference-status").textContent=state.storageError?"Il browser non consente il salvataggio. La selezione funziona per questa visita.":selected.length<state.selection.ids.length?"Alcuni personaggi salvati non sono più nel roster; puoi aggiornare la selezione.":"Selezione salvata soltanto in questo browser.";
+  $("#preference-status").textContent=state.preferenceError||(ACCOUNT_MODE&&shared.me?"Preferenze sincronizzate con il tuo account Battle.net.":state.storageError?"Il browser non consente il salvataggio. La selezione funziona per questa visita.":selected.length<state.selection.ids.length?"Alcuni personaggi salvati non sono più nel roster; puoi aggiornare la selezione.":"Selezione salvata soltanto in questo browser.");
   $("#selection-form").hidden=!state.editorOpen;
 }
 function updateMainOptions(preferred) {
@@ -172,9 +175,10 @@ function updateMainOptions(preferred) {
   select.value=members.some(m=>String(m.id)===keep)?keep:String(members[0].id);
 }
 function openEditor() {
+  if(ACCOUNT_MODE&&!shared.me){navigate('account');return;}
   state.editorOpen=true;state.draftMainTouched=!!state.selection.mainId;navigate("characters");
   const options=$("#selection-options");options.replaceChildren();
-  for(const member of [...state.data.members].sort(nameOrder)) {
+  for(const member of [...state.data.members].filter(m=>!ACCOUNT_MODE||shared.me?.character_ids.includes(String(m.id))).sort(nameOrder)) {
     const label=node("label"),input=node("input");input.type="checkbox";input.value=String(member.id);input.name="characters";input.checked=state.selection.ids.includes(input.value);
     input.addEventListener("change",()=>updateMainOptions());label.append(input,node("span",null,`${member.name} · livello ${member.level}`));options.append(label);
   }
@@ -208,7 +212,7 @@ function renderProfessions() {
     const list=node("ol");for(const person of group.people){const row=node("li",null,`${person.name} · ${score(person)}`);row.append(node("small","freshness",freshLabel(person.observed_at)));list.append(row);}card.append(list);target.append(card);
   }if(!target.children.length)target.append(empty("Non sono ancora disponibili dati sulle professioni."));
 }
-const shared={catalog:null,url:null,snapshot:null,me:null,credential:null,error:"",busy:false,pending:new Map()};
+const shared={catalog:null,url:null,snapshot:null,me:null,credential:null,error:"",busy:false,pending:new Map(),authMode:ACCOUNT_MODE?'battlenet':'legacy',loginOutcome:null};
 const INVITE_KEY="guildbase.participant.session.v1";
 function recommendedDungeons(catalog,main){return (catalog?.dungeons||[]).filter(d=>main&&numeric(main.level)&&numeric(d.recommended_min)&&numeric(d.recommended_max)&&main.level>=d.recommended_min&&main.level<=d.recommended_max);}
 function ownSelected(){return personalMembers(state.data,state.selection.ids).filter(m=>shared.me?.character_ids.includes(String(m.id)));}
@@ -218,7 +222,7 @@ function saveInvite(value){try{if(value)sessionStorage.setItem(INVITE_KEY,value)
 async function api(path,body,credential=shared.credential){
   if(!shared.url)throw Error("Servizio condiviso non configurato. Nessuna prenotazione è stata salvata.");
   let response;
-  try{response=await fetch(shared.url+path,{method:body?"POST":"GET",headers:{...(body?{"Content-Type":"application/json"}:{}),...(credential?{Authorization:"Bearer "+credential}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:"no-store",signal:AbortSignal.timeout(15000)});}catch(_){throw Error("Servizio condiviso non raggiungibile. Esito non verificato: aggiorna i gruppi o riprova la stessa operazione.");}
+  try{response=await fetch(shared.url+path,{method:body?"POST":"GET",credentials:'same-origin',headers:{...(body?{"Content-Type":"application/json"}:{}),...(ACCOUNT_MODE&&body&&shared.me?{'X-GuildBase-CSRF':shared.me.csrf_token}:{}),...(credential&&shared.authMode!=='battlenet'?{Authorization:"Bearer "+credential}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:"no-store",signal:AbortSignal.timeout(15000)});}catch(_){throw Error("Servizio condiviso non raggiungibile. Esito non verificato: aggiorna i gruppi o riprova la stessa operazione.");}
   let data;try{data=await response.json();}catch(_){throw Error("Risposta del servizio non valida. Nessuna conferma ricevuta.");}
   if(!response.ok)throw Error(data.error||`Operazione non riuscita (HTTP ${response.status}).`);
   return data;
@@ -229,7 +233,7 @@ function sharedStatus(){
 async function refreshAgenda(){
   if(shared.busy)return;
   shared.busy=true;sharedStatus();$("#refresh-agenda").disabled=true;
-  try{const data=await api('/agenda',null,null);if(!Array.isArray(data.slots)||!Array.isArray(data.groups)||!Array.isArray(data.manual_completions))throw Error("Formato agenda non valido.");shared.snapshot=data;shared.error="";}
+  try{const data=await api('/agenda',null,null);if(!Array.isArray(data.slots)||!Array.isArray(data.groups)||!Array.isArray(data.manual_completions))throw Error("Formato agenda non valido.");shared.snapshot=data;shared.error="";await refreshQuota();}
   catch(error){shared.error=error.message;}
   finally{shared.busy=false;$("#refresh-agenda").disabled=false;renderCalendar();}
 }
@@ -238,7 +242,7 @@ async function mutateShared(path,body,button){
   const key=JSON.stringify([path,body]);let command=shared.pending.get(key);
   if(!command){command={...body,request_id:crypto.randomUUID()};shared.pending.set(key,command);}
   shared.busy=true;button.disabled=true;$("#shared-message").textContent="Salvataggio condiviso in corso…";sharedStatus();
-  try{shared.snapshot=await api(path,command);shared.pending.delete(key);shared.error="";$("#shared-dialog").close();return true;}
+  try{shared.snapshot=await api(path,command);shared.pending.delete(key);shared.error="";await refreshQuota();$("#shared-dialog").close();return true;}
   catch(error){shared.error=error.message;$("#shared-message").textContent=error.message;return false;}
   finally{shared.busy=false;button.disabled=false;renderCalendar();}
 }
@@ -247,6 +251,7 @@ let fieldNumber=0;
 function field(form,title,input){const wrapper=node("div","shared-field"),label=node("label",null,title);input.id=`shared-field-${++fieldNumber}`;label.htmlFor=input.id;wrapper.append(label,input);form.append(wrapper);return input;}
 function selectOptions(items,placeholder){const select=node("select");if(placeholder){const p=node("option",null,placeholder);p.value="";select.append(p);}for(const [value,label] of items){const o=node("option",null,label);o.value=value;select.append(o);}return select;}
 function connectDialog(){
+  if(shared.authMode==='battlenet'){if(ACCOUNT_MODE)navigate('account');else beginLogin();return;}
   const content=sharedDialog("Collega il tuo invito"),form=node("form","shared-form"),input=node("input");input.type="password";input.autocomplete="off";input.required=true;input.maxLength=512;
   field(form,"Codice privato ricevuto dall’organizzatore",input);form.append(node("p","muted","Usa lo stesso invito su un altro dispositivo. Il codice resta nella sessione di questo browser, separato dalla selezione personale."));
   const button=node("button","button primary","Collega invito");button.type="submit";form.append(button);
@@ -254,6 +259,11 @@ function connectDialog(){
 }
 function renderParticipant(){
   const target=$("#participant-panel");target.replaceChildren();
+  if(shared.authMode==='battlenet'){
+    target.append(shared.me?empty(`Collegato come ${shared.me.nickname}. ${ownSelected().length} personaggi selezionati con proprietà verificata.`,action('Gestisci account',()=>navigate('account'))):empty('Accedi con Battle.net per prenotare con i tuoi personaggi verificati e ritrovare le preferenze su altri dispositivi.',action('Accedi con Battle.net',beginLogin,true)));
+    if(shared.me?.proposal_quota)target.append(node('p','muted',quotaText(shared.me.proposal_quota)));
+    return;
+  }
   if(!shared.me){const box=empty("Per proporre gruppi o confermare completamenti usa un invito personale dell’organizzatore. La selezione locale dei personaggi non autentica un partecipante.",action("Collega invito",connectDialog,true));target.append(box);}
   else{const box=node("div","participant-box");box.append(node("strong",null,`Collegato come ${shared.me.nickname}`),node("p","muted",`${ownSelected().length} personaggi selezionati e associati al tuo invito. Le associazioni si modificano tramite l’organizzatore.`),action("Scollega invito",()=>{shared.credential=null;shared.me=null;shared.pending.clear();saveInvite(null);renderCalendar();}));target.append(box);}
   const link=node("a","organizer-link","Gestione inviti per l’organizzatore");if(shared.url){link.href=shared.url+"/organizer";link.target="_blank";link.rel="noopener";target.append(link);}
@@ -276,12 +286,61 @@ function openDungeon(d){
   const list=node("ul","evidence-list");for(const m of state.data.members){const evidence=(m.dungeon_evidence||[]).find(e=>e.dungeon_id===d.id&&e.kind==='boss_statistic');const row=node("li",null,m.name+" · ");row.append(document.createTextNode(evidence?`${evidence.name}: ${evidence.count}`:!m.freshness?.dungeons?"Dati automatici non disponibili":!d.statistic_id?"Completamento sconosciuto: statistica specifica non verificata":"Nessuna evidenza registrata"));if(evidence){row.append(node("small","freshness",freshLabel(evidence.observed_at)));if(evidence.source_updated_at)row.append(node("small","freshness",`Aggiornamento della statistica: ${formatDate(evidence.source_updated_at)}`));}else if(m.freshness?.dungeons)row.append(node("small","freshness",freshLabel(m.freshness.dungeons)));list.append(row);}content.append(list,node("h3",null,"Conferme manuali condivise"));
   if(!shared.snapshot)content.append(node("p","availability",shared.error||"Servizio condiviso in caricamento: conferme non disponibili."));
   else{const confirmations=shared.snapshot.manual_completions.filter(c=>c.dungeon_id===d.id);if(!confirmations.length)content.append(node("p","muted","Nessuna conferma manuale registrata."));for(const c of confirmations)content.append(node("p",null,`${characterName(c.character_id)} · confermato da ${c.nickname} il ${formatDate(c.confirmed_at)}`));}
-  if(!shared.me){content.append(action("Collega invito per confermare",connectDialog));return;}
+  if(!shared.me){content.append(action(shared.authMode==='battlenet'?"Accedi con Battle.net per confermare":"Collega invito per confermare",()=>{$('#shared-dialog').close();connectDialog();}));return;}
   const members=ownSelected();if(!members.length){content.append(empty("Seleziona un personaggio associato al tuo invito; l’organizzatore può correggere le associazioni.",action("Modifica i miei personaggi",()=>{$("#shared-dialog").close();openEditor();})));return;}
   const form=node("form","shared-form"),character=field(form,"Personaggio selezionato",selectOptions(members.map(m=>[String(m.id),m.name]))),mode=field(form,"Correzione della conferma",selectOptions([["true","Confermo il completamento"],["false","Rimuovi la mia conferma"]]));
   const button=node("button","button primary","Salva conferma condivisa");button.type="submit";form.append(button);form.addEventListener("submit",event=>{event.preventDefault();mutateShared('/completion',{dungeon_id:d.id,character_id:character.value,completed:mode.value==='true'},button)});content.append(form);
 }
 function roleLabel(role){return {tank:"Tank",healer:"Healer",dps:"DPS"}[role]||role;}
+function quotaText(quota){return `${quota.used} proposte su ${quota.limit} negli ultimi ${quota.window_days} giorni${quota.scope==='account'?' per questo account Battle.net':' per tutta la gilda'} · ${quota.remaining} disponibili.${quota.next_available_at?' Nuova disponibilità dal '+formatDate(quota.next_available_at)+'.':''}`;}
+async function refreshQuota(){if(!ACCOUNT_MODE||!shared.me)return;try{const current=await api('/account/session');if(current.authenticated&&current.account_id===shared.me.account_id)shared.me.proposal_quota=current.proposal_quota;else if(!current.authenticated)shared.me=null;}catch(_){} }
+function beginLogin(){if(!shared.url){navigate('account');return;}location.assign(shared.url+(ACCOUNT_MODE?'/auth/login':'/auth/entry'));}
+async function persistPersonal(next){
+  state.preferenceError='';
+  if(ACCOUNT_MODE){
+    if(!shared.me){navigate('account');return false;}
+    try{shared.me=await api('/account/preferences',{...next,version:shared.me.preferences.version});state.selection={...shared.me.preferences};return true;}
+    catch(error){state.preferenceError=error.message;renderPersonal();return false;}
+  }
+  state.selection=next;state.storageError=!saveSelection(next);return true;
+}
+async function accountAction(path,body,button){
+  button.disabled=true;$('#account-message').textContent='Operazione in corso…';
+  try{await api(path,body);shared.me=await api('/account/me');state.selection={...shared.me.preferences};renderAccount();renderPersonal();renderHome();$('#account-message').textContent='Operazione completata.';}
+  catch(error){$('#account-message').textContent=error.message;}
+  finally{button.disabled=false;}
+}
+async function logoutAccount(all=false){
+  try{await api(all?'/account/logout-all':'/auth/logout',{});shared.me=null;state.selection={ids:[],mainId:null,dismissed:true};shared.pending.clear();renderHome();renderPersonal();renderCalendar();renderAccount();$('#bnet-entry').textContent='Accedi con Battle.net';navigate('account');}
+  catch(error){$('#account-message').textContent=error.message;}
+}
+function renderAccount(){
+  const target=$('#account-content');if(!target)return;target.replaceChildren();
+  if(location.hash.includes('?login=')){shared.loginOutcome=new URLSearchParams(location.hash.split('?')[1]).get('login');history.replaceState(null,'','#account');}
+  const messages={denied:'Hai annullato il consenso Battle.net. Puoi riprovare quando vuoi.',invalid_state:'Autorizzazione scaduta, non valida o già utilizzata. Avvia un nuovo accesso.',invalid_code:'Autorizzazione Battle.net non valida. Riprova.',failed:'Battle.net non ha completato la verifica dell’identità. Riprova tra poco.',disabled:'Questo account non è abilitato.'};
+  if(messages[shared.loginOutcome])target.append(node('p','availability',messages[shared.loginOutcome]));
+  if(shared.loginOutcome?.startsWith('failed_')){const status=shared.loginOutcome.match(/_(\d{3})$/)?.[1];const phase=shared.loginOutcome.includes('token_exchange')?'scambio dell’autorizzazione':shared.loginOutcome.includes('userinfo')?'verifica dell’identità':'completamento dell’accesso';target.append(node('p','availability',`Battle.net: ${phase} non riuscito${status?` (HTTP ${status})`:''}. Nessuna proprietà di personaggi è stata attribuita. Riprova con un nuovo accesso.`));}
+  if(!ACCOUNT_MODE||!shared.me){target.append(empty('Accedi con Battle.net per verificare i tuoi personaggi e sincronizzare principale e selezione.',action('Accedi con Battle.net',beginLogin,true)));if(!ACCOUNT_MODE)target.append(node('p','muted','L’area personale si apre sul dominio personale GuildBase. La bacheca pubblica resta consultabile senza accesso.'));return;}
+  const me=shared.me;target.append(node('h2',null,me.display_name),node('p',null,'Identità Battle.net verificata'),node('p','muted',`ID Battle.net: ${me.subject} · ${me.organizer?'Organizzatore':'Membro'} · accesso valido fino al ${formatDate(me.session_expires_at)}`));
+  const controls=node('div','actions');controls.append(action('Esci',()=>logoutAccount()),action('Esci da tutti i dispositivi',()=>logoutAccount(true)));target.append(controls);
+  if(me.proposal_quota)target.append(node('p','muted',quotaText(me.proposal_quota)),node('p','muted','Chi propone per primo uno slot libero sceglie il dungeon. Le proposte annullate restano nel conteggio fino alla scadenza della finestra.'));
+  const ownership=node('section','detail-section');ownership.append(node('h2',null,'Personaggi Forever EU'),node('p',['failed','unavailable','expired'].includes(me.ownership?.outcome)?'availability':'muted',me.ownership?.message||'Identità verificata; proprietà dei personaggi non ancora disponibile.'),node('p',null,`${me.character_ids.length} personaggi del roster con proprietà verificata e associazione disponibile.`));
+  if(me.ownership){ownership.append(node('small','freshness',`Verifica: ${formatDate(me.ownership.observed_at)}${me.ownership.http_status?` · HTTP ${me.ownership.http_status}`:''}`));if(['failed','unavailable'].includes(me.ownership.outcome))ownership.append(node('small','freshness',me.ownership.endpoint));}
+  ownership.append(action('Aggiorna verifica Battle.net',beginLogin),action('Scegli principale e personaggi',()=>openEditor(),true));target.append(ownership);
+  if(me.association_conflicts?.length){
+    const section=node('details','catalog-notes');section.append(node('summary',null,'Collega un profilo precedente senza perdere le prenotazioni'),node('p','muted','Alcuni personaggi verificati risultano associati a un profilo precedente. Il collegamento richiede il vecchio invito e la verifica Battle.net di tutti i suoi personaggi. Non vengono usati nickname o selezioni del browser per stabilire l’identità.'));
+    const form=node('form','shared-form'),input=node('input');input.type='password';input.autocomplete='off';input.required=true;field(form,'Invito precedente, soltanto per la migrazione',input);const button=node('button','button primary','Collega profilo precedente');button.type='submit';form.append(button);form.addEventListener('submit',event=>{event.preventDefault();const invite=input.value.trim();input.value='';accountAction('/account/link-legacy',{invite},button)});section.append(form);target.append(section);
+  }
+  if(me.bootstrap_available){
+    const section=node('details','catalog-notes');section.append(node('summary',null,'Conferma iniziale dell’organizzatore'),node('p','muted',`Questa operazione assegna il ruolo soltanto all’account Battle.net verificato mostrato qui (ID ${me.subject}). L’ordine di accesso non attribuisce alcun privilegio.`));
+    const form=node('form','shared-form'),input=node('input');input.type='password';input.autocomplete='off';input.required=true;field(form,'Chiave organizzatore precedente, solo per questa conferma iniziale',input);
+    const label=node('label','ownership-confirm'),checkbox=node('input');checkbox.type='checkbox';checkbox.required=true;label.append(checkbox,document.createTextNode('Ho verificato che questo è il mio account Battle.net da nominare organizzatore.'));form.append(label);const button=node('button','button primary','Conferma questo account come organizzatore');button.type='submit';form.append(button);form.addEventListener('submit',event=>{event.preventDefault();const key=input.value;input.value='';accountAction('/account/bootstrap-organizer',{key},button)});section.append(form);target.append(section);
+  }
+  if(me.organizer){
+    const section=node('section','detail-section');section.append(node('h2',null,'Accessi degli organizzatori'));const output=node('div');
+    const load=action('Gestisci ruoli e sessioni',async()=>{load.disabled=true;try{const data=await api('/account/admin/accounts');output.replaceChildren();const form=node('form','shared-form'),select=field(form,'Account verificato',selectOptions(data.accounts.map(a=>[a.id,`${a.display_name} · ID ${a.subject}${a.organizer?' · Organizzatore':''}`]))),role=field(form,'Ruolo',selectOptions([['member','Membro'],['organizer','Organizzatore']]));const button=node('button','button primary','Salva ruolo');button.type='submit';form.append(button);form.addEventListener('submit',event=>{event.preventDefault();accountAction('/account/admin/roles',{account_id:select.value,role:role.value},button)});const revoke=action('Revoca le sessioni dell’account selezionato',()=>accountAction('/account/admin/revoke-sessions',{account_id:select.value},revoke));form.append(revoke);output.append(form);}catch(error){$('#account-message').textContent=error.message;}finally{load.disabled=false;}});section.append(load,output);target.append(section);
+  }
+}
 function renderCalendar(){
   renderParticipant();sharedStatus();const list=$("#agenda-list"),past=$("#past-groups");list.replaceChildren();past.replaceChildren();
   if(!shared.snapshot){list.append(empty(shared.error||"Caricamento agenda condivisa…"));return;}
@@ -317,13 +376,16 @@ function groupDialog(slot,group){
   if(creator){const cancel=action("Annulla proposta",()=>{const box=sharedDialog("Annullare la proposta?");box.append(node("p",null,"Tutti i posti di questo gruppo saranno liberati."));const confirm=action("Conferma annullamento",()=>mutateShared('/cancel',{slot:slot.slot,revision:group.revision},confirm),true);box.append(confirm);});content.append(cancel);}
 }
 async function startShared(){
-  try{const responses=await Promise.all([fetch('data/dungeons.json',{cache:'no-store'}),fetch('service.json',{cache:'no-store'})]);if(responses.some(r=>!r.ok))throw Error();const [catalog,config]=await Promise.all(responses.map(r=>r.json()));if(catalog.version!==1||!Array.isArray(catalog.dungeons))throw Error();shared.catalog=catalog;if(config.api_url){const url=new URL(config.api_url);if(url.protocol!=="https:"&&!['127.0.0.1','localhost'].includes(url.hostname))throw Error();shared.url=url.href.replace(/\/$/,'');}}
+  try{const responses=await Promise.all([fetch(DATA_ROOT+'data/dungeons.json',{cache:'no-store'}),fetch('service.json',{cache:'no-store'})]);if(responses.some(r=>!r.ok))throw Error();const [catalog,config]=await Promise.all(responses.map(r=>r.json()));if(catalog.version!==1||!Array.isArray(catalog.dungeons))throw Error();shared.catalog=catalog;shared.authMode=ACCOUNT_MODE?'battlenet':config.auth_mode||'legacy';if(config.api_url){const url=new URL(config.api_url);if(url.protocol!=="https:"&&!['127.0.0.1','localhost'].includes(url.hostname))throw Error();shared.url=url.href.replace(/\/$/,'');}}
   catch(_){shared.error="Catalogo o servizio condiviso non disponibile. Ricarica la pagina.";}
-  try{const credential=sessionStorage.getItem(INVITE_KEY);if(credential){shared.me=await api('/me',null,credential);shared.credential=credential;}}catch(_){saveInvite(null);}
-  renderDungeons();renderCalendar();await refreshAgenda();
+  if(ACCOUNT_MODE){try{const current=await api('/account/session');shared.me=current.authenticated?current:null;if(shared.me)state.selection={...shared.me.preferences};}catch(_){shared.me=null;}saveInvite(null);}
+  if(ACCOUNT_MODE){$('#view-characters .eyebrow').textContent='IL TUO ACCOUNT BATTLE.NET';$('#view-characters .privacy-note').textContent='Personaggi verificati dal profilo account Forever EU. La scelta del principale e la selezione si sincronizzano sui tuoi dispositivi.';$('#onboarding p').textContent='Scegli i tuoi personaggi verificati: li ritroverai sui tuoi dispositivi.';}
+  else if(shared.authMode==='legacy'){try{const credential=sessionStorage.getItem(INVITE_KEY);if(credential){shared.me=await api('/me',null,credential);shared.credential=credential;}}catch(_){saveInvite(null);}}
+  if(shared.authMode==='battlenet')$('#bnet-entry').textContent=shared.me?'Account Battle.net':'Accedi con Battle.net';
+  renderHome();renderPersonal();renderDungeons();renderCalendar();renderAccount();await refreshAgenda();
 }
 function route() {
-  const requested=location.hash.slice(1),known=["home","characters","news","guild","professions","dungeons","calendar"];
+  const requested=location.hash.slice(1).split('?')[0],known=["home","characters","news","guild","professions","dungeons","calendar","account"];
   const view=known.includes(requested)?requested:"home";state.route=view;
   for(const id of known)$("#view-"+id).hidden=id!==view;
   for(const link of document.querySelectorAll('[data-route]')){if(link.dataset.route===view)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");}
@@ -332,6 +394,7 @@ function route() {
   if(view==="guild"&&state.data)renderGuild();
   if(view==="dungeons"&&state.data)renderDungeons();
   if(view==="calendar"&&state.data)renderCalendar();
+  if(view==="account"&&state.data)renderAccount();
   $("#content").focus({preventScroll:true});window.scrollTo(0,0);
 }
 function navigate(view) {
@@ -340,9 +403,9 @@ function navigate(view) {
 }
 async function start() {
   try {
-    const response=await fetch("data/site.json",{cache:"no-store"});if(!response.ok)throw Error("Dati non disponibili");
+    const response=await fetch(DATA_ROOT+"data/site.json",{cache:"no-store"});if(!response.ok)throw Error("Dati non disponibili");
     const data=await response.json();if(!Array.isArray(data.members)||!Array.isArray(data.events))throw Error("Formato dati non disponibile");state.data=data;
-    try {const response=await fetch("data/players.json",{cache:"no-store"});if(!response.ok)throw Error();const mapping=await response.json();if(mapping.version!==1||!Array.isArray(mapping.players)||mapping.players.some(p=>typeof p.nickname!=="string"||!Array.isArray(p.character_ids)))throw Error();state.mapping=mapping;}catch(_){state.mappingError=true;}
+    try {const response=await fetch(DATA_ROOT+"data/players.json",{cache:"no-store"});if(!response.ok)throw Error();const mapping=await response.json();if(mapping.version!==1||!Array.isArray(mapping.players)||mapping.players.some(p=>typeof p.nickname!=="string"||!Array.isArray(p.character_ids)))throw Error();state.mapping=mapping;}catch(_){state.mappingError=true;}
     state.selection=readSelection();
     $("#roster-count").textContent=`${data.members.length} personaggi`;
     $("#refresh-date").textContent=`Aggiornato il ${formatDate(data.last_success_at)}`;
@@ -354,6 +417,7 @@ async function start() {
   } catch(_){$("#source-status").dataset.status="error";$("#source-status").textContent="Impossibile caricare i dati. Ricarica la pagina tra poco.";}
 }
 if(typeof document!=="undefined") {
+  $('#bnet-entry').addEventListener('click',event=>{event.preventDefault();if(ACCOUNT_MODE&&shared.me)navigate('account');else beginLogin();});
   $("#refresh-agenda").addEventListener("click",refreshAgenda);
   window.addEventListener("hashchange",route);
   window.addEventListener("popstate",route);
@@ -363,11 +427,12 @@ if(typeof document!=="undefined") {
   $("#edit-selection").addEventListener("click",()=>{if(state.data)openEditor();});
   $("#cancel-selection").addEventListener("click",()=>{state.editorOpen=false;renderPersonal();$("#edit-selection").focus();});
   $("#main-choice").addEventListener("change",()=>{state.draftMainTouched=true;});
-  $("#selection-form").addEventListener("submit",event=>{
+  $("#selection-form").addEventListener("submit",async event=>{
     event.preventDefault();const ids=[...document.querySelectorAll('#selection-options input:checked')].map(input=>input.value);
-    state.selection={ids,mainId:$("#main-choice").value||undefined,dismissed:true};state.storageError=!saveSelection(state.selection);state.editorOpen=false;renderPersonal();renderHome();$("#edit-selection").focus();
+    const next={ids,mainId:$("#main-choice").value||null,dismissed:true};const button=event.submitter;button.disabled=true;
+    try{if(!await persistPersonal(next))return;state.editorOpen=false;renderPersonal();renderHome();renderDungeons();$("#edit-selection").focus();}finally{button.disabled=false;}
   });
-  $("#dismiss-onboarding").addEventListener("click",()=>{if(!state.selection)return;state.selection.dismissed=true;state.storageError=!saveSelection(state.selection);renderHome();renderPersonal();});
+  $("#dismiss-onboarding").addEventListener("click",async()=>{if(!state.selection)return;if(!await persistPersonal({...state.selection,dismissed:true}))return;renderHome();renderPersonal();});
   $("#onboarding a").addEventListener("click",event=>{event.preventDefault();if(state.data)openEditor();});
   $("#guild-search").addEventListener("input",event=>{state.query=event.target.value;if(state.data)renderGuild();});
   setInterval(()=>{if(state.data)renderHome();},60000);

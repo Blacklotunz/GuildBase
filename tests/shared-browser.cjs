@@ -10,7 +10,7 @@ if(remote&&(!new URL(remote).hostname.startsWith('guildbase-acceptance.')||!new 
  const {handle}=await import('../backend/worker.mjs'),{localDB}=await import('../backend/local-db.mjs');
  const now=new Date(),stamp=now.toISOString(),catalog=JSON.parse(fs.readFileSync(path.join(root,'dungeons.json'))),data=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/site.json')));
  data.last_success_at=stamp;data.members[0].freshness.dungeons=stamp;data.members[0].dungeon_evidence=[{dungeon_id:'hall-of-thanes',kind:'boss_statistic',name:'Durgen Dirgehammer Kills (Hall of Thanes)',count:1,observed_at:stamp}];data.members[1].freshness.dungeons=stamp;
- const env={DB:localDB(),ORGANIZER_KEY:remote?process.env.GUILDBASE_ACCEPTANCE_KEY:'fixture-only-organizer-not-a-real-secret',TEST_ROSTER:data,TEST_CATALOG:catalog};let failBackend=false,base;
+ const env={DB:localDB(),LEGACY_AUTH_ENABLED:'true',ORGANIZER_KEY:remote?process.env.GUILDBASE_ACCEPTANCE_KEY:'fixture-only-organizer-not-a-real-secret',TEST_ROSTER:data,TEST_CATALOG:catalog};let failBackend=false,base;
  const server=http.createServer(async(req,res)=>{try{
   const url=new URL(req.url,base);if(url.pathname.startsWith('/api/')||url.pathname==='/organizer'||url.pathname.startsWith('/admin/')){
    if(failBackend){res.writeHead(503,{'Content-Type':'application/json'});res.end('{"error":"Servizio di prova non disponibile."}');return;}

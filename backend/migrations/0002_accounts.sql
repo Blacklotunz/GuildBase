@@ -1,0 +1,11 @@
+CREATE TABLE accounts (id TEXT PRIMARY KEY, issuer TEXT NOT NULL, subject TEXT NOT NULL, participant_id TEXT NOT NULL UNIQUE REFERENCES participants(id), display_name TEXT NOT NULL, created_at TEXT NOT NULL, last_login_at TEXT NOT NULL, disabled_at TEXT, UNIQUE(issuer,subject));
+CREATE TABLE account_roles (account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, role TEXT NOT NULL CHECK(role='organizer'));
+CREATE TABLE account_preferences (account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, selected_ids TEXT NOT NULL DEFAULT '[]', main_id TEXT, dismissed INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE oauth_transactions (state_hash TEXT PRIMARY KEY, browser_hash TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, consumed_at TEXT);
+CREATE TABLE account_sessions (token_hash TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, csrf_token TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL);
+CREATE INDEX account_session_owner ON account_sessions(account_id);
+CREATE TABLE account_tokens (account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, access_cipher TEXT NOT NULL, refresh_cipher TEXT, expires_at TEXT NOT NULL, stored_at TEXT NOT NULL);
+CREATE TABLE ownership_proofs (account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, character_id TEXT NOT NULL, verified_at TEXT NOT NULL, expires_at TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(account_id,character_id));
+CREATE TABLE ownership_status (account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, outcome TEXT NOT NULL, endpoint TEXT NOT NULL, http_status INTEGER, observed_at TEXT NOT NULL, last_valid_at TEXT, character_count INTEGER, guild_count INTEGER, message TEXT NOT NULL);
+CREATE TABLE account_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE auth_rate (key TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at TEXT NOT NULL);
