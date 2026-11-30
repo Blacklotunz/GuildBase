@@ -267,7 +267,7 @@ function saveInvite(value){try{if(value)sessionStorage.setItem(INVITE_KEY,value)
 async function api(path,body,credential=shared.credential){
   if(!shared.url)throw Error("Servizio condiviso non configurato. Nessuna prenotazione è stata salvata.");
   let response;
-  try{response=await fetch(shared.url+path,{method:body?"POST":"GET",credentials:'same-origin',headers:{...(body?{"Content-Type":"application/json"}:{}),...(ACCOUNT_MODE&&body&&shared.me?{'X-GuildBase-CSRF':shared.me.csrf_token}:{}),...(credential&&shared.authMode!=='battlenet'?{Authorization:"Bearer "+credential}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:"no-store",signal:AbortSignal.timeout(15000)});}catch(_){throw Error("Servizio condiviso non raggiungibile. Esito non verificato: aggiorna i gruppi o riprova la stessa operazione.");}
+  try{response=await fetch(shared.url+path,{method:body?"POST":"GET",credentials:'same-origin',headers:{...(body?{"Content-Type":"application/json"}:{}),...(ACCOUNT_MODE&&body&&shared.me?{'X-GuildBase-CSRF':shared.me.csrf_token}:{}),...(credential&&shared.authMode!=='battlenet'?{Authorization:"Bearer "+credential}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:"no-store",signal:AbortSignal.timeout(path.startsWith('/auction/')?45000:15000)});}catch(_){throw Error("Servizio condiviso non raggiungibile. Esito non verificato: aggiorna i gruppi o riprova la stessa operazione.");}
   let data;try{data=await response.json();}catch(_){throw Error("Risposta del servizio non valida. Nessuna conferma ricevuta.");}
   if(!response.ok)throw Error(data.error||`Operazione non riuscita (HTTP ${response.status}).`);
   return data;
