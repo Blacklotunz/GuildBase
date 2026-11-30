@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Layout debug</title>
+<iframe id="frame" src="/" style="width:390px;height:844px;border:0"></iframe>
+<pre id="result">loading</pre>
+<script>
+  const frame = document.querySelector('#frame');
+  frame.addEventListener('load', () => setTimeout(() => {
+    const doc = frame.contentDocument;
+    const win = frame.contentWindow;
+    const rect = (selector) => {
+      const value = doc.querySelector(selector)?.getBoundingClientRect();
+      return value && { left: value.left, right: value.right, width: value.width };
+    };
+    document.querySelector('#result').textContent = JSON.stringify({
+      innerWidth: win.innerWidth,
+      bodyScrollWidth: doc.body.scrollWidth,
+      main: rect('main'),
+      heading: rect('.roster__heading'),
+      search: rect('.search'),
+      card: rect('.member-card'),
+      summary: rect('.member-summary'),
+      professionsDisplay: win.getComputedStyle(doc.querySelector('.member-professions')).display,
+      desktopMedia: win.matchMedia('(min-width: 540px)').matches
+    });
+  }, 700));
+</script>

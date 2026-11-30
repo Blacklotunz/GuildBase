@@ -1,0 +1,109 @@
+name: Aggiorna tracker
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */3 * * *"
+
+concurrency:
+  group: il-magazzino-pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write
+  pages: write
+  id-token: write
+
+jobs:
+  collect-test-deploy:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Test
+        run: python -m unittest discover -s tests -v
+
+      - name: Trova ultimo stato
+        id: state
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const artifacts = await github.paginate(github.rest.actions.listArtifactsForRepo,
+              {...context.repo, name: 'guildbase-state', per_page: 100});
+            const latest = artifacts.filter(a => !a.expired).sort((a,b) => b.id - a.id)[0];
+            if (latest) core.setOutput('run', latest.workflow_run.id);
+
+      - uses: actions/download-artifact@v4
+        if: steps.state.outputs.run != ''
+        with:
+          name: guildbase-state
+          path: state
+          run-id: ${{ steps.state.outputs.run }}
+          github-token: ${{ github.token }}
+
+      - name: Raccogli dati Blizzard
+        id: collect
+        env:
+          BLIZZARD_CLIENT_ID: ${{ secrets.BLIZZARD_CLIENT_ID }}
+          BLIZZARD_CLIENT_SECRET: ${{ secrets.BLIZZARD_CLIENT_SECRET }}
+        run: python scripts/cloud_run.py
+
+      - name: Salva stato e diagnostica
+        id: save
+        if: always() && steps.collect.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: guildbase-state
+          path: state/latest.json
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Elimina vecchie copie dello stato
+        if: always() && steps.save.outcome == 'success'
+        uses: actions/github-script@v7
+        env:
+          KEEP_ARTIFACT: ${{ steps.save.outputs.artifact-id }}
+        with:
+          script: |
+            const artifacts = await github.paginate(github.rest.actions.listArtifactsForRepo,
+              {...context.repo, name: 'guildbase-state', per_page: 100});
+            for (const a of artifacts) {
+              if (String(a.id) !== process.env.KEEP_ARTIFACT)
+                await github.rest.actions.deleteArtifact({...context.repo, artifact_id: a.id});
+            }
+
+      - name: Build statico
+        if: steps.collect.outputs.publish == 'true' && steps.save.outcome == 'success'
+        run: |
+          python scripts/build.py
+          python scripts/validate_site.py
+
+      - uses: actions/configure-pages@v5
+        if: steps.collect.outputs.publish == 'true'
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.collect.outputs.publish == 'true'
+        with:
+          path: dist
+          retention-days: 1
+
+      - name: Pubblica su GitHub Pages
+        id: deployment
+        if: steps.collect.outputs.publish == 'true'
+        uses: actions/deploy-pages@v4
+
+      - name: Segnala mancata pubblicazione
+        if: steps.collect.outputs.publish == 'false'
+        run: |
+          echo 'Scansione inutilizzabile: dashboard invariata. Diagnostica nello stato.' >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+

@@ -1,0 +1,548 @@
+#!/usr/bin/env python3
+"""Collect a safe, minimal WoW Forever guild snapshot from Blizzard.
+
+The state file is operational data with a 30-day TTL and must not be committed.
+Only the reduced public projection is written to the static site.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import copy
+import hashlib
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_CONFIG = ROOT / "config.json"
+DEFAULT_STATE = ROOT / "state" / "latest.json"
+DEFAULT_OUTPUT = ROOT / "dist" / "data" / "site.json"
+SOURCE = "Blizzard Profile API"
+
+CLASS_COLORS = {
+    1: ("Guerriero", "warrior", "#c79c6e"),
+    2: ("Paladino", "paladin", "#f58cba"),
+    3: ("Cacciatore", "hunter", "#abd473"),
+    4: ("Ladro", "rogue", "#fff569"),
+    5: ("Sacerdote", "priest", "#f4f4f4"),
+    7: ("Sciamano", "shaman", "#4d7cff"),
+    8: ("Mago", "mage", "#69ccf0"),
+    9: ("Stregone", "warlock", "#9482c9"),
+    11: ("Druido", "druid", "#ff7d0a"),
+}
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc).replace(microsecond=0)
+
+
+def iso(value: datetime) -> str:
+    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def parse_time(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def slugify(value: str) -> str:
+    value = value.strip().lower().replace(" ", "-")
+    return re.sub(r"[^a-z0-9\-à-öø-ÿ]", "", value)
+
+
+def read_json(path: Path, default: Any) -> Any:
+    if not path.exists():
+        return copy.deepcopy(default)
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_json(path: Path, value: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(
+        json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    temporary.replace(path)
+
+
+@dataclass
+class ApiResult:
+    ok: bool
+    status: int
+    data: dict[str, Any] | None
+    headers: dict[str, str]
+    error: str | None = None
+
+
+class BlizzardClient:
+    def __init__(self, client_id: str, client_secret: str, region: str, timeout: int):
+        self.client_id = client_id
+        self.client_secret = client_secret
+        self.region = region
+        self.timeout = timeout
+        self.token: str | None = None
+
+    def authenticate(self) -> None:
+        credentials = base64.b64encode(
+            f"{self.client_id}:{self.client_secret}".encode("utf-8")
+        ).decode("ascii")
+        request = urllib.request.Request(
+            "https://oauth.battle.net/token",
+            data=b"grant_type=client_credentials",
+            headers={
+                "Authorization": f"Basic {credentials}",
+                "Content-Type": "application/x-www-form-urlencoded",
+                "User-Agent": "IlMagazzinoTracker/1.0",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=self.timeout) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        self.token = payload["access_token"]
+
+    def get(self, path: str, namespace: str, locale: str) -> ApiResult:
+        query = urllib.parse.urlencode({"namespace": namespace, "locale": locale})
+        url = f"https://{self.region}.api.blizzard.com{path}?{query}"
+        request = urllib.request.Request(
+            url,
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "Accept": "application/json",
+                "User-Agent": "IlMagazzinoTracker/1.0",
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                data = json.loads(response.read().decode("utf-8"))
+                headers = {key.lower(): value for key, value in response.headers.items()}
+                return ApiResult(True, response.status, data, headers)
+        except urllib.error.HTTPError as error:
+            return ApiResult(False, error.code, None, {}, f"HTTP {error.code}")
+        except (urllib.error.URLError, TimeoutError) as error:
+            return ApiResult(False, 0, None, {}, type(error).__name__)
+
+
+def empty_state(now: datetime) -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "created_at": iso(now),
+        "last_success_at": None,
+        "members": {},
+        "events": [],
+        "scans": [],
+    }
+
+
+def display_name(character: dict[str, Any]) -> str:
+    name = str(character.get("name") or "").strip()
+    surname = str(character.get("surname") or "").strip()
+    return " ".join(part for part in (name, surname) if part)
+
+
+def class_value(character: dict[str, Any]) -> dict[str, Any] | None:
+    raw = character.get("playable_class") or character.get("character_class") or {}
+    class_id = raw.get("id")
+    if class_id is None:
+        return None
+    fallback = CLASS_COLORS.get(int(class_id), (raw.get("name") or "Sconosciuta", "unknown", "#9ba4b0"))
+    return {
+        "id": int(class_id),
+        "name": raw.get("name") or fallback[0],
+        "slug": fallback[1],
+        "color": fallback[2],
+    }
+
+
+def roster_members(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    parsed: list[dict[str, Any]] = []
+    for entry in payload.get("members") or []:
+        character = entry.get("character") or {}
+        name = display_name(character)
+        class_data = class_value(character)
+        level = character.get("level")
+        if not name or class_data is None or not isinstance(level, int):
+            continue
+        char_id = str(character.get("id") or slugify(name))
+        parsed.append(
+            {
+                "id": char_id,
+                "slug": slugify(name),
+                "name": name,
+                "class": class_data,
+                "level": level,
+            }
+        )
+    return parsed
+
+
+def profession_list(payload: dict[str, Any], key: str, observed_at: str) -> list[dict[str, Any]]:
+    output: list[dict[str, Any]] = []
+    for entry in payload.get(key) or []:
+        profession = entry.get("profession") or {}
+        tiers = entry.get("tiers") or []
+        values = [tier for tier in tiers if isinstance(tier.get("skill_points"), int)]
+        active = values[-1] if values else entry
+        current = active.get("skill_points")
+        maximum = active.get("max_skill_points")
+        name = profession.get("name")
+        if name and isinstance(current, int):
+            output.append(
+                {
+                    "id": profession.get("id"),
+                    "name": name,
+                    "current": current,
+                    "max": maximum if isinstance(maximum, int) else None,
+                    "observed_at": observed_at,
+                }
+            )
+    return output
+
+
+def equipment_list(payload: dict[str, Any]) -> list[dict[str, Any]] | None:
+    if not isinstance(payload.get("equipped_items"), list):
+        return None
+    output = []
+    for equipped in payload["equipped_items"]:
+        slot = (equipped.get("slot") or {}).get("type")
+        item = equipped.get("item") or {}
+        if slot and item.get("id"):
+            output.append(
+                {
+                    "slot": slot,
+                    "item_id": item["id"],
+                    "name": equipped.get("name") or str(item["id"]),
+                }
+            )
+    return sorted(output, key=lambda item: item["slot"])
+
+
+def event_id(member_id: str, kind: str, before: Any, after: Any) -> str:
+    raw = json.dumps([member_id, kind, before, after], ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def append_event(
+    state: dict[str, Any], member: dict[str, Any], kind: str, before: Any, after: Any,
+    observed_at: str, label: str, detail: dict[str, Any] | None = None,
+) -> None:
+    identifier = event_id(member["id"], kind, before, after)
+    if any(event["id"] == identifier for event in state["events"]):
+        return
+    state["events"].append(
+        {
+            "id": identifier,
+            "member_id": member["id"],
+            "member_name": member["name"],
+            "kind": kind,
+            "before": before,
+            "after": after,
+            "observed_at": observed_at,
+            "label": label,
+            "detail": detail or {},
+        }
+    )
+
+
+def merge_member(
+    state: dict[str, Any], incoming: dict[str, Any], observed_at: str,
+    professions: ApiResult | None, equipment: ApiResult | None,
+    profile_ok: bool = True,
+) -> None:
+    previous = state["members"].get(incoming["id"])
+    member = copy.deepcopy(previous) if previous else {
+        "id": incoming["id"],
+        "first_seen_at": observed_at,
+        "primary_professions": [],
+        "secondary_professions": [],
+        "equipment": [],
+        "freshness": {},
+    }
+    if previous and incoming["level"] != previous.get("level"):
+        append_event(
+            state, incoming, "level", previous.get("level"), incoming["level"], observed_at,
+            f"{incoming['name']} è passato dal livello {previous.get('level')} al {incoming['level']}",
+        )
+    member.update(incoming)
+    member["last_seen_at"] = observed_at
+    member["freshness"]["roster"] = observed_at
+    if profile_ok:
+        member["freshness"]["profile"] = observed_at
+
+    if professions and professions.ok and professions.data is not None and all(
+        isinstance(professions.data.get(key), list) for key in ("primaries", "secondaries")
+    ):
+        primaries = profession_list(professions.data, "primaries", observed_at)
+        secondaries = profession_list(professions.data, "secondaries", observed_at)
+        old_by_id = {str(item.get("id") or item["name"]): item for item in member["primary_professions"]}
+        for item in primaries:
+            old = old_by_id.get(str(item.get("id") or item["name"]))
+            if old and old.get("current") != item["current"]:
+                append_event(
+                    state, incoming, f"profession:{item['name']}", old.get("current"),
+                    item["current"], observed_at,
+                    f"{incoming['name']} ha portato {item['name']} da {old.get('current')} a {item['current']}",
+                    {"profession": item["name"]},
+                )
+        member["primary_professions"] = primaries
+        member["secondary_professions"] = secondaries
+        member["freshness"]["professions"] = observed_at
+
+    if equipment and equipment.ok and equipment.data is not None:
+        current_equipment = equipment_list(equipment.data)
+        if current_equipment is not None:
+            old_slots = {item["slot"]: item for item in member["equipment"]}
+            new_slots = {item["slot"]: item for item in current_equipment}
+            if previous:
+                for slot, item in new_slots.items():
+                    old = old_slots.get(slot)
+                    if old and old.get("item_id") != item["item_id"]:
+                        append_event(
+                            state, incoming, f"equipment:{slot}", old.get("item_id"),
+                            item["item_id"], observed_at,
+                            f"{incoming['name']} ha cambiato equipaggiamento",
+                            {"slot": slot, "before_name": old.get("name"), "after_name": item["name"]},
+                        )
+            member["equipment"] = current_equipment
+            member["freshness"]["equipment"] = observed_at
+
+    state["members"][incoming["id"]] = member
+
+
+def prune_state(state: dict[str, Any], now: datetime, retention_days: int) -> None:
+    cutoff = now - timedelta(days=retention_days)
+    state["events"] = [
+        event for event in state["events"]
+        if (parse_time(event.get("observed_at")) or cutoff) >= cutoff
+    ]
+    state["scans"] = [
+        scan for scan in state["scans"]
+        if (parse_time(scan.get("timestamp")) or cutoff) >= cutoff
+    ]
+    state["members"] = {
+        member_id: member for member_id, member in state["members"].items()
+        if (parse_time(member.get("last_seen_at")) or cutoff) >= cutoff
+    }
+    for member in state["members"].values():
+        for dataset, fields in (("professions", ("primary_professions", "secondary_professions")),
+                                ("equipment", ("equipment",))):
+            refreshed = parse_time(member.get("freshness", {}).get(dataset))
+            if refreshed is None or refreshed < cutoff:
+                for field in fields:
+                    member[field] = []
+                member.get("freshness", {}).pop(dataset, None)
+
+
+def public_projection(
+    state: dict[str, Any], config: dict[str, Any], now: datetime,
+    scan_status: str, message: str,
+) -> dict[str, Any]:
+    event_cutoff = now - timedelta(days=config["event_days"])
+    events = [
+        event for event in state["events"]
+        if (parse_time(event.get("observed_at")) or event_cutoff) >= event_cutoff
+    ]
+    events.sort(key=lambda item: item["observed_at"], reverse=True)
+    members = []
+    for stored in state["members"].values():
+        member_events = [event for event in events if event["member_id"] == stored["id"]]
+        members.append(
+            {
+                "id": stored["id"],
+                "slug": stored["slug"],
+                "name": stored["name"],
+                "class": stored["class"],
+                "level": stored["level"],
+                "details_eligible": stored.get("details_eligible", stored["level"] >= 10),
+                "primary_professions": stored.get("primary_professions", []),
+                "secondary_professions": stored.get("secondary_professions", []),
+                "progress_7d": [
+                    event for event in member_events if not event["kind"].startswith("equipment:")
+                ],
+                "equipment_changes_7d": [
+                    event for event in member_events if event["kind"].startswith("equipment:")
+                ],
+                "freshness": stored.get("freshness", {}),
+            }
+        )
+    members.sort(key=lambda item: (-item["level"], item["name"].casefold()))
+    return {
+        "schema_version": 1,
+        "guild": config["guild"],
+        "generated_at": iso(now),
+        "last_success_at": state.get("last_success_at"),
+        "member_count": len(members),
+        "scan": {"source": SOURCE, "status": scan_status, "message": message},
+        "events": events[:20],
+        "members": members,
+        "retention_days": config["retention_days"],
+    }
+
+
+def collect(
+    config: dict[str, Any], state: dict[str, Any], now: datetime,
+    client: BlizzardClient | None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    observed_at = iso(now)
+    requests = []
+
+    def request(path: str, dataset: str, slug: str | None = None,
+                eligible: bool = True) -> ApiResult:
+        response = client.get(path, config["namespace"], config["locale"])
+        valid = response.ok and isinstance(response.data, dict)
+        empty = False
+        if valid and dataset in {"roster", "professions", "equipment"}:
+            keys = {"roster": ("members",), "professions": ("primaries", "secondaries"),
+                    "equipment": ("equipped_items",)}[dataset]
+            valid = all(isinstance(response.data.get(key), list) for key in keys)
+            empty = valid and all(not response.data[key] for key in keys)
+        elif valid and dataset == "profile":
+            valid = isinstance(response.data.get("level"), int)
+        expected_unavailable = not eligible and not response.ok and response.status == 404
+        outcome = ("unavailable_below_level_10" if expected_unavailable else
+                   "empty" if empty else "ok" if valid else "failed")
+        # Fixed messages only: never retain server bodies, headers or arbitrary exceptions.
+        error = None if valid else (
+            f"HTTP {response.status}" if not response.ok and response.status else
+            "Request failed without an HTTP response" if not response.ok else
+            "Missing or invalid dataset fields"
+        )
+        requests.append({"slug": slug, "dataset": dataset, "endpoint": path,
+                         "http_status": response.status or None, "outcome": outcome,
+                         "error": error, "observed_at": observed_at})
+        if not valid:
+            return ApiResult(False, response.status, None, {}, error)
+        return response
+    if client is None:
+        status = "blocked"
+        message = "Credenziali Blizzard non configurate: nessun dato reale è stato pubblicato."
+        state["scans"].append({"timestamp": observed_at, "source": SOURCE, "status": status})
+        prune_state(state, now, config["retention_days"])
+        return state, public_projection(state, config, now, status, message)
+
+    try:
+        client.authenticate()
+    except Exception as error:  # network/auth boundary; secrets never enter the message
+        status = "error"
+        message = f"Autenticazione non riuscita ({type(error).__name__}); conservati gli ultimi dati validi."
+        state["scans"].append({"timestamp": observed_at, "source": SOURCE, "status": status,
+            "requests": [{"slug": None, "dataset": "authentication",
+                          "endpoint": "https://oauth.battle.net/token",
+                          "http_status": error.code if isinstance(error, urllib.error.HTTPError) else None,
+                          "outcome": "failed", "error": "Authentication request failed",
+                          "observed_at": observed_at}]})
+        prune_state(state, now, config["retention_days"])
+        return state, public_projection(state, config, now, status, message)
+
+    namespace = config["namespace"]
+    locale = config["locale"]
+    roster = request(f"/data/wow/guild/{config['guild']['slug']}/roster", "roster")
+    if not roster.ok or roster.data is None:
+        status = "error"
+        message = f"Roster non disponibile ({roster.error}); conservati gli ultimi dati validi."
+        state["scans"].append({"timestamp": observed_at, "source": SOURCE, "status": status,
+                               "requests": requests})
+        prune_state(state, now, config["retention_days"])
+        return state, public_projection(state, config, now, status, message)
+
+    roster_data = roster_members(roster.data)
+    previous_count = len(state["members"])
+    partial = previous_count > 0 and len(roster_data) < previous_count * config["roster_partial_ratio"]
+    if not roster_data:
+        status = "partial"
+        message = "Il roster ricevuto è vuoto o incompleto; conservati gli ultimi dati validi."
+    else:
+        profile_successes = 0
+        for roster_member in roster_data:
+            eligible = roster_member["level"] >= 10
+            profile = request(
+                f"/profile/wow/character/{roster_member['slug']}", "profile", roster_member["slug"], eligible
+            )
+            incoming = copy.deepcopy(roster_member)
+            incoming["details_eligible"] = eligible
+            if eligible and profile.ok and profile.data:
+                profile_successes += 1
+                profile_name = display_name(profile.data)
+                profile_class = class_value(profile.data)
+                if profile_name:
+                    incoming["name"] = profile_name
+                if profile_class:
+                    incoming["class"] = profile_class
+                if isinstance(profile.data.get("level"), int):
+                    incoming["level"] = profile.data["level"]
+            professions = request(
+                f"/profile/wow/character/{incoming['slug']}/professions", "professions", incoming["slug"], eligible
+            )
+            equipment = request(
+                f"/profile/wow/character/{incoming['slug']}/equipment", "equipment", incoming["slug"], eligible
+            )
+            merge_member(state, incoming, observed_at, professions, equipment, profile_ok=profile.ok)
+
+        status = "partial" if partial or any(r["outcome"] == "failed" for r in requests) else "ok"
+        if status == "ok":
+            state["last_success_at"] = observed_at
+            message = "Scansione completata."
+        else:
+            state["last_success_at"] = observed_at
+            message = "Scansione parziale: aggiornati solo i campi validi; gli altri sono stati conservati."
+
+    state["scans"].append(
+        {"timestamp": observed_at, "source": SOURCE, "status": status,
+         "members_received": len(roster_data), "requests": requests}
+    )
+    prune_state(state, now, config["retention_days"])
+    return state, public_projection(state, config, now, status, message)
+
+
+def arguments() -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument("--state", type=Path, default=DEFAULT_STATE)
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--now", help="ISO timestamp, intended only for deterministic tests")
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = arguments()
+    config = read_json(args.config, {})
+    now = parse_time(args.now) if args.now else utc_now()
+    if now is None:
+        raise SystemExit("--now non valido")
+    state = read_json(args.state, empty_state(now))
+    client_id = os.environ.get("BLIZZARD_CLIENT_ID")
+    client_secret = os.environ.get("BLIZZARD_CLIENT_SECRET")
+    client = None
+    if client_id and client_secret:
+        client = BlizzardClient(
+            client_id, client_secret, config["guild"]["region"], config["request_timeout_seconds"]
+        )
+    state, public = collect(config, state, now, client)
+    write_json(args.state, state)
+    write_json(args.output, public)
+    print(
+        json.dumps(
+            {"status": public["scan"]["status"], "members": public["member_count"], "output": str(args.output)},
+            ensure_ascii=False,
+        )
+    )
+    return 0 if public["scan"]["status"] in {"ok", "partial", "blocked"} else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+

@@ -1,0 +1,199 @@
+import copy
+import json
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+from collector.collect import ApiResult, collect, empty_state, merge_member, public_projection, write_json
+
+
+NOW = datetime(2026, 11, 22, 12, 0, tzinfo=timezone.utc)
+CONFIG = {
+    "guild": {"name": "Il Magazzino", "slug": "il-magazzino", "region": "eu", "ruleset": "PvP"},
+    "locale": "it_IT",
+    "namespace": "profile-forever-eu",
+    "retention_days": 30,
+    "event_days": 7,
+    "request_timeout_seconds": 20,
+    "roster_partial_ratio": 0.75,
+}
+MEMBER = {
+    "id": "101",
+    "slug": "muriz-zone",
+    "name": "Muriz Zone",
+    "class": {"id": 1, "name": "Guerriero", "slug": "warrior", "color": "#c79c6e"},
+    "level": 25,
+}
+
+
+def result(data, ok=True):
+    return ApiResult(ok=ok, status=200 if ok else 503, data=data if ok else None, headers={}, error=None if ok else "HTTP 503")
+
+
+def professions(primary=92):
+    return result({
+        "primaries": [{"profession": {"id": 164, "name": "Forgiatura"}, "skill_points": primary, "max_skill_points": 150}],
+        "secondaries": [{"profession": {"id": 185, "name": "Cucina"}, "skill_points": 45, "max_skill_points": 150}],
+    })
+
+
+def equipment(item_id=1):
+    return result({"equipped_items": [{"slot": {"type": "HEAD"}, "item": {"id": item_id}, "name": f"Elmo {item_id}"}]})
+
+
+class FakeClient:
+    def __init__(self, responses):
+        self.responses = responses
+
+    def authenticate(self):
+        return None
+
+    def get(self, path, _namespace, _locale):
+        return self.responses.get(path, result({}, ok=False))
+
+
+class CollectorTests(unittest.TestCase):
+    def first_state(self):
+        state = empty_state(NOW)
+        merge_member(state, MEMBER, "2026-11-22T12:00:00Z", professions(), equipment())
+        return state
+
+    def test_first_scan_has_roster_without_events(self):
+        state = self.first_state()
+        public = public_projection(state, CONFIG, NOW, "ok", "Scansione completata.")
+        self.assertEqual(public["member_count"], 1)
+        self.assertEqual(public["events"], [])
+
+    def test_level_and_profession_increase_create_two_events(self):
+        state = self.first_state()
+        changed = copy.deepcopy(MEMBER)
+        changed["level"] = 26
+        merge_member(state, changed, "2026-11-22T15:00:00Z", professions(100), equipment())
+        self.assertEqual({event["kind"] for event in state["events"]}, {"level", "profession:Forgiatura"})
+
+    def test_identical_scan_does_not_duplicate_events(self):
+        state = self.first_state()
+        changed = copy.deepcopy(MEMBER)
+        changed["level"] = 26
+        merge_member(state, changed, "2026-11-22T15:00:00Z", professions(100), equipment())
+        merge_member(state, changed, "2026-11-22T18:00:00Z", professions(100), equipment())
+        self.assertEqual(len(state["events"]), 2)
+
+    def test_partial_profession_error_updates_level_and_keeps_professions(self):
+        state = self.first_state()
+        changed = copy.deepcopy(MEMBER)
+        changed["level"] = 26
+        merge_member(state, changed, "2026-11-22T15:00:00Z", result({}, ok=False), result({}, ok=False))
+        stored = state["members"]["101"]
+        self.assertEqual(stored["level"], 26)
+        self.assertEqual(stored["primary_professions"][0]["current"], 92)
+        self.assertEqual(stored["freshness"]["professions"], "2026-11-22T12:00:00Z")
+
+    def test_unreachable_source_keeps_last_valid_data(self):
+        state = self.first_state()
+        client = FakeClient({
+            "/data/wow/guild/il-magazzino/roster": result({}, ok=False),
+        })
+        state, public = collect(CONFIG, state, NOW, client)
+        self.assertEqual(public["scan"]["status"], "error")
+        self.assertEqual(public["member_count"], 1)
+        self.assertEqual(state["members"]["101"]["level"], 25)
+
+    def test_public_file_excludes_raw_equipment_and_scan_history(self):
+        public = public_projection(self.first_state(), CONFIG, NOW, "ok", "ok")
+        serialized = json.dumps(public)
+        self.assertNotIn('"equipment": [', serialized)
+        self.assertNotIn('"scans"', serialized)
+
+    def test_atomic_json_write(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "nested" / "value.json"
+            write_json(path, {"ok": True})
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"ok": True})
+
+    def scan_responses(self):
+        return {
+            "/data/wow/guild/il-magazzino/roster": result({"members": [{"character": {
+                "id": 101, "name": "Muriz", "surname": "Zone", "level": 26,
+                "playable_class": {"id": 1}}}]}),
+            "/profile/wow/character/muriz-zone": result({"name": "Muriz", "surname": "Zone", "level": 26}),
+            "/profile/wow/character/muriz-zone/professions": professions(),
+            "/profile/wow/character/muriz-zone/equipment": equipment(),
+        }
+
+    def test_below_ten_404_is_expected_and_details_are_retried(self):
+        responses = self.scan_responses()
+        responses["/data/wow/guild/il-magazzino/roster"].data["members"][0]["character"]["level"] = 9
+        for suffix in ("", "/professions", "/equipment"):
+            responses["/profile/wow/character/muriz-zone" + suffix] = ApiResult(False, 404, None, {}, "HTTP 404")
+        state, public = collect(CONFIG, empty_state(NOW), NOW, FakeClient(responses))
+        self.assertEqual(public["scan"]["status"], "ok")
+        self.assertEqual(public["member_count"], 1)
+        self.assertFalse(public["members"][0]["details_eligible"])
+        self.assertEqual(public["members"][0]["level"], 9)
+        self.assertEqual(public["members"][0]["primary_professions"], [])
+        self.assertEqual(len(state["scans"][-1]["requests"]), 4)
+        self.assertEqual(state["scans"][-1]["requests"][1]["outcome"], "unavailable_below_level_10")
+        state, _ = collect(CONFIG, state, NOW, FakeClient(responses))
+        self.assertEqual(len(state["scans"][-1]["requests"]), 4)
+        responses["/data/wow/guild/il-magazzino/roster"].data["members"][0]["character"]["level"] = 10
+        _, public = collect(CONFIG, state, NOW, FakeClient(responses))
+        self.assertEqual(public["scan"]["status"], "partial")
+        self.assertTrue(public["members"][0]["details_eligible"])
+
+    def test_below_ten_server_failure_remains_unexpected_and_keeps_valid_data(self):
+        responses = self.scan_responses()
+        responses["/data/wow/guild/il-magazzino/roster"].data["members"][0]["character"]["level"] = 8
+        for suffix in ("", "/professions", "/equipment"):
+            responses["/profile/wow/character/muriz-zone" + suffix] = result({}, ok=False)
+        state, public = collect(CONFIG, self.first_state(), NOW, FakeClient(responses))
+        self.assertEqual(public["scan"]["status"], "partial")
+        self.assertEqual(state["members"]["101"]["primary_professions"][0]["current"], 92)
+        self.assertEqual(state["members"]["101"]["freshness"]["professions"], "2026-11-22T12:00:00Z")
+
+    def test_failure_diagnostics_and_retained_timestamps(self):
+        responses = self.scan_responses()
+        for suffix in ("", "/professions", "/equipment"):
+            responses["/profile/wow/character/muriz-zone" + suffix] = ApiResult(
+                False, 503, None, {"Authorization": "secret"}, "secret token body")
+        state, public = collect(CONFIG, self.first_state(), NOW, FakeClient(responses))
+        requests = state["scans"][-1]["requests"]
+        failures = [r for r in requests if r["outcome"] == "failed"]
+        self.assertEqual(len(failures), 3)
+        self.assertEqual(failures[0]["slug"], "muriz-zone")
+        self.assertEqual(failures[0]["http_status"], 503)
+        self.assertNotIn("secret", json.dumps(requests))
+        self.assertNotIn("requests", public["scan"])
+        self.assertEqual(public["scan"]["status"], "partial")
+        member = state["members"]["101"]
+        self.assertEqual(member["level"], 26)  # valid roster still updates level
+        self.assertEqual(member["primary_professions"][0]["current"], 92)
+        self.assertEqual(member["equipment"][0]["item_id"], 1)
+        self.assertEqual(member["freshness"]["profile"], "2026-11-22T12:00:00Z")
+        self.assertEqual(member["freshness"]["professions"], "2026-11-22T12:00:00Z")
+
+    def test_successful_empty_professions_is_not_failure(self):
+        responses = self.scan_responses()
+        responses["/profile/wow/character/muriz-zone/professions"] = result({"primaries": [], "secondaries": []})
+        state, public = collect(CONFIG, self.first_state(), NOW, FakeClient(responses))
+        diagnostic = next(r for r in state["scans"][-1]["requests"] if r["dataset"] == "professions")
+        self.assertEqual(diagnostic["outcome"], "empty")
+        self.assertEqual(diagnostic["http_status"], 200)
+        self.assertEqual(public["scan"]["status"], "ok")
+        self.assertEqual(state["members"]["101"]["primary_professions"], [])
+
+    def test_missing_profession_fields_preserve_previous_observation(self):
+        responses = self.scan_responses()
+        responses["/profile/wow/character/muriz-zone/professions"] = result({})
+        state, public = collect(CONFIG, self.first_state(), NOW, FakeClient(responses))
+        diagnostic = next(r for r in state["scans"][-1]["requests"] if r["dataset"] == "professions")
+        self.assertEqual(diagnostic["outcome"], "failed")
+        self.assertEqual(diagnostic["http_status"], 200)
+        self.assertEqual(state["members"]["101"]["primary_professions"][0]["current"], 92)
+        self.assertEqual(public["scan"]["status"], "partial")
+
+
+if __name__ == "__main__":
+    unittest.main()
+

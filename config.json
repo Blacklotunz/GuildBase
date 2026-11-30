@@ -1,0 +1,15 @@
+{
+  "guild": {
+    "name": "Il Magazzino",
+    "slug": "il-magazzino",
+    "region": "eu",
+    "ruleset": "PvP"
+  },
+  "locale": "it_IT",
+  "namespace": "profile-forever-eu",
+  "retention_days": 30,
+  "event_days": 7,
+  "request_timeout_seconds": 20,
+  "roster_partial_ratio": 0.75
+}
+

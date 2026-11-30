@@ -1,0 +1,63 @@
+# Il Magazzino — tracker Forever EU PvP
+
+Pagina mobile-first, collector Python e workflow GitHub Actions per mostrare livello, classe, professioni e cambiamenti recenti della gilda. Il frontend è statico e non richiede login. Nessun dato dimostrativo viene pubblicato nel sito reale.
+
+## Configurazione
+
+Richiede Python 3.11+ e un client Blizzard registrato. Imposta le credenziali solo nell’ambiente locale o nei GitHub Secrets:
+
+```powershell
+$env:BLIZZARD_CLIENT_ID = "..."
+$env:BLIZZARD_CLIENT_SECRET = "..."
+```
+
+Non inserire mai token nel repository, nei log o nel frontend. I percorsi Forever sono ancora non documentati ufficialmente; la [verifica delle fonti](docs/source-verification.md) distingue i controlli reali da quelli bloccati.
+
+## Primo avvio
+
+```powershell
+python -m collector.collect
+python scripts/build.py
+python -m http.server 8080 --directory dist
+```
+
+Apri `http://localhost:8080`. Alla prima scansione valida compare subito il roster e non viene creato alcun evento. Gli eventi nascono solo dal confronto con una scansione successiva.
+
+## Test
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+La suite copre: prima scansione, aumento di livello e professione, scansione identica, errore parziale e fonte irraggiungibile. I fixture sono sintetici e rimangono dentro `tests/`.
+
+## Aggiornamento e pubblicazione
+
+Il workflow `.github/workflows/update.yml` parte manualmente oppure al minuto 17 ogni tre ore. Se questo progetto viene mantenuto come repository autonomo, abilita GitHub Pages con sorgente **GitHub Actions** e crea i secret `BLIZZARD_CLIENT_ID` e `BLIZZARD_CLIENT_SECRET`.
+
+Lo stato necessario al confronto vive nell’artifact Actions `guildbase-state`, escluso da Git. Ogni esecuzione ripristina lo stato precedente, salva una nuova copia ed elimina le copie precedenti dopo il salvataggio. L’artifact scade dopo 7 giorni anche se il workflow si ferma: un’interruzione più lunga richiede una nuova baseline. Per lasciare spazio alla scadenza dello storage, il percorso cloud elimina osservazioni dopo 23 giorni (23 + 7 = massimo 30). Professioni ed equipaggiamento scadono secondo la propria data, anche se il roster continua ad aggiornarsi. Le copie pubblicabili hanno retention di un giorno.
+
+Le scansioni parziali con roster utilizzabile vengono pubblicate. Autenticazione fallita, sorgente irraggiungibile o output non valido mantengono online l’ultima versione; stato e diagnostica delle richieste restano nell’artifact. Nessun corpo di risposta, header di autorizzazione o token entra nella diagnostica. Un gruppo concurrency unico serializza raccolta, salvataggio e pubblicazione. Solo il ramo predefinito può eseguire questo flusso.
+
+Il bundle pubblico è verificato con `python scripts/validate_site.py`: contiene soltanto `index.html`, `styles.css`, `app.js` e `data/site.json`. I percorsi relativi funzionano anche sotto `/GuildBase/`. Il JSON non include stato operativo e diagnostica privata. I valori validi conservati mantengono la data originaria.
+
+### Attivazione GitHub Pages
+
+1. Scegli proprietario e visibilità del repository prima della creazione. GitHub Pages da repository privati dipende dal piano dell’account; il sito pubblicato può essere pubblico anche con sorgenti private.
+2. Pubblica solo il codice: `state/`, `dist/` e credenziali sono ignorati. In Settings → Pages scegli **GitHub Actions**.
+3. In Settings → Secrets and variables → Actions crea `BLIZZARD_CLIENT_ID` e `BLIZZARD_CLIENT_SECRET` (URL: `https://github.com/OWNER/REPO/settings/secrets/actions`).
+4. In Actions → Aggiorna tracker esegui **Run workflow** sul ramo predefinito. Verifica artifact di stato, deploy riuscito e URL restituito dal job. Una seconda esecuzione verifica ripristino e confronto; poi controlla una vera esecuzione pianificata.
+
+Le schedulazioni GitHub possono subire ritardi; nei repository pubblici inattivi GitHub può disabilitarle. Controlla gli avvisi Actions. Se nessuna pubblicazione riesce per 30 giorni, rimuovi temporaneamente il sito da Settings → Pages: Pages non applica automaticamente il TTL ai file già pubblicati. La retention degli artifact non elimina il sito online. In caso di richiesta di cancellazione, rimuovi il personaggio dalla raccolta prima di rilanciare, elimina gli artifact di stato e quelli Pages precedenti e ripubblica; se necessario disattiva Pages fino al completamento.
+
+L’eventuale Site ChatGPT nel manifest `.openai/hosting.json` è una precedente anteprima privata, senza aggiornamento pianificato; non viene modificato da questo workflow.
+
+Per modificare frequenza, gilda, locale o retention aggiorna `config.json`; per cambiare la cadenza aggiorna anche il cron del workflow.
+
+## Limiti attuali
+
+- Senza credenziali Blizzard il sito resta deliberatamente vuoto e dichiara il blocco: non inventa i 13 membri.
+- AOTC non viene interrogato dal collector perché i controlli diretti hanno ricevuto `429` e non è stato possibile verificare un accesso automatizzato consentito.
+- I completamenti dungeon non vengono mostrati finché una fonte autorizzata non li attesta in modo esplicito.
+- Il primo evento reale richiede due scansioni valide e omogenee.
+

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#101512">
+    <meta name="description" content="Progressione della gilda Il Magazzino su World of Warcraft: Forever EU PvP.">
+    <title>Il Magazzino — Progressione gilda</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#roster">Vai al roster</a>
+    <header class="hero">
+      <div class="hero__glow" aria-hidden="true"></div>
+      <div class="wrap hero__content">
+        <div class="eyebrow"><span class="signal"></span> Forever · EU · PvP</div>
+        <div class="hero__title-row">
+          <div>
+            <p class="kicker">Tracker di gilda</p>
+            <h1>Il Magazzino</h1>
+          </div>
+          <div class="crate-mark" aria-hidden="true"><span></span><span></span><span></span></div>
+        </div>
+        <div class="hero__metrics" aria-live="polite">
+          <div><strong id="member-count">—</strong><span>personaggi</span></div>
+          <div><strong id="updated-at">—</strong><span>ultimo aggiornamento</span></div>
+        </div>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <div id="source-status" class="source-status" role="status" hidden></div>
+
+      <section class="section news" aria-labelledby="news-title">
+        <div class="section__heading">
+          <div>
+            <p class="kicker">Dall’ultima scansione</p>
+            <h2 id="news-title">Novità della gilda</h2>
+          </div>
+          <span class="range-pill">7 giorni</span>
+        </div>
+        <div id="news-list" class="timeline" aria-live="polite"></div>
+      </section>
+
+      <section class="section roster" id="roster" aria-labelledby="roster-title">
+        <div class="section__heading roster__heading">
+          <div>
+            <p class="kicker">Chi sta salendo</p>
+            <h2 id="roster-title">Roster</h2>
+          </div>
+          <label class="search">
+            <span class="sr-only">Cerca personaggio o professione</span>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m21 21-4.3-4.3m2.3-5.2a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z"/></svg>
+            <input id="search" type="search" placeholder="Cerca" autocomplete="off">
+          </label>
+        </div>
+        <div id="level-filters" class="filters" aria-label="Filtra per fascia di livello"></div>
+        <div class="roster-legend" aria-hidden="true"><span>Personaggio</span><span>Liv.</span></div>
+        <div id="roster-list" class="roster-list" aria-live="polite"></div>
+      </section>
+    </main>
+
+    <footer class="footer wrap">
+      <p>Dati: Blizzard Profile API. Progetto indipendente, non affiliato né approvato da Blizzard Entertainment.</p>
+      <p>Lo storico operativo viene eliminato entro 30 giorni.</p>
+    </footer>
+
+    <template id="member-template">
+      <article class="member-card">
+        <button class="member-summary" type="button" aria-expanded="false">
+          <span class="class-rune" aria-hidden="true"></span>
+          <span class="member-identity"><strong class="member-name"></strong><span class="member-class"></span></span>
+          <span class="member-professions"></span>
+          <span class="member-level"><small>Liv.</small><strong></strong></span>
+          <svg class="chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></svg>
+        </button>
+        <div class="member-details" hidden>
+          <div class="detail-block secondary-block">
+            <h3>Professioni secondarie</h3>
+            <div class="secondary-list"></div>
+          </div>
+          <div class="detail-block progress-block">
+            <h3>Ultimi 7 giorni</h3>
+            <div class="progress-list"></div>
+          </div>
+          <p class="freshness"></p>
+        </div>
+      </article>
+    </template>
+  </body>
+</html>
+

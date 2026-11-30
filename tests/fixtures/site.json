@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "guild": {"name": "Il Magazzino", "slug": "il-magazzino", "region": "eu", "ruleset": "PvP"},
+  "generated_at": "2026-11-22T15:00:00Z",
+  "last_success_at": "2026-11-22T15:00:00Z",
+  "member_count": 4,
+  "scan": {"source": "Fixture sintetico", "status": "ok", "message": "Fixture QA"},
+  "events": [
+    {"id": "e1", "member_id": "1", "member_name": "Muriz Zone", "kind": "level", "before": 25, "after": 26, "observed_at": "2026-11-22T15:00:00Z", "label": "Muriz Zone è passato dal livello 25 al 26", "detail": {}},
+    {"id": "e2", "member_id": "2", "member_name": "Wazza Gana", "kind": "profession:Forgiatura", "before": 92, "after": 100, "observed_at": "2026-11-22T12:00:00Z", "label": "Wazza Gana ha portato Forgiatura da 92 a 100", "detail": {"profession": "Forgiatura"}}
+  ],
+  "members": [
+    {
+      "id": "1", "slug": "muriz-zone", "name": "Muriz Zone", "class": {"id": 1, "name": "Guerriero", "slug": "warrior", "color": "#c79c6e"}, "level": 26,
+      "primary_professions": [{"id": 164, "name": "Forgiatura", "current": 100, "max": 150, "observed_at": "2026-11-22T15:00:00Z"}, {"id": 186, "name": "Estrazione", "current": 116, "max": 150, "observed_at": "2026-11-22T15:00:00Z"}],
+      "secondary_professions": [{"id": 185, "name": "Cucina", "current": 52, "max": 150, "observed_at": "2026-11-22T15:00:00Z"}],
+      "progress_7d": [{"id": "e1", "member_id": "1", "member_name": "Muriz Zone", "kind": "level", "before": 25, "after": 26, "observed_at": "2026-11-22T15:00:00Z", "label": "Muriz Zone è passato dal livello 25 al 26", "detail": {}}],
+      "equipment_changes_7d": [{"id": "eq1", "member_id": "1", "member_name": "Muriz Zone", "kind": "equipment:HEAD", "before": 1, "after": 2, "observed_at": "2026-11-22T14:00:00Z", "label": "Muriz Zone ha cambiato equipaggiamento", "detail": {"slot": "HEAD", "before_name": "Elmo consumato", "after_name": "Grande elmo della Guardia"}}],
+      "freshness": {"profile": "2026-11-22T15:00:00Z", "professions": "2026-11-22T15:00:00Z", "equipment": "2026-11-22T15:00:00Z"}
+    },
+    {
+      "id": "2", "slug": "wazza-gana", "name": "Wazza Gana", "class": {"id": 2, "name": "Paladino", "slug": "paladin", "color": "#f58cba"}, "level": 25,
+      "primary_professions": [{"id": 164, "name": "Forgiatura", "current": 100, "max": 150, "observed_at": "2026-11-22T12:00:00Z"}, {"id": 186, "name": "Estrazione", "current": 108, "max": 150, "observed_at": "2026-11-22T12:00:00Z"}],
+      "secondary_professions": [], "progress_7d": [{"id": "e2", "member_id": "2", "member_name": "Wazza Gana", "kind": "profession:Forgiatura", "before": 92, "after": 100, "observed_at": "2026-11-22T12:00:00Z", "label": "Wazza Gana ha portato Forgiatura da 92 a 100", "detail": {"profession": "Forgiatura"}}], "equipment_changes_7d": [],
+      "freshness": {"profile": "2026-11-22T12:00:00Z", "professions": "2026-11-22T12:00:00Z"}
+    },
+    {
+      "id": "3", "slug": "nome-lunghissimo", "name": "Personaggio Dal Nome Molto Lungo", "class": {"id": 8, "name": "Mago", "slug": "mage", "color": "#69ccf0"}, "level": 25,
+      "primary_professions": [{"id": 197, "name": "Sartoria", "current": 88, "max": 150, "observed_at": "2026-11-22T11:00:00Z"}, {"id": 333, "name": "Incantamento", "current": 73, "max": 150, "observed_at": "2026-11-22T11:00:00Z"}],
+      "secondary_professions": [], "progress_7d": [], "equipment_changes_7d": [], "freshness": {"profile": "2026-11-22T11:00:00Z", "professions": "2026-11-22T11:00:00Z"}
+    },
+    {
+      "id": "4", "slug": "aria-verde", "name": "Aria Verde", "class": {"id": 11, "name": "Druido", "slug": "druid", "color": "#ff7d0a"}, "level": 19,
+      "primary_professions": [], "secondary_professions": [], "progress_7d": [], "equipment_changes_7d": [], "freshness": {"profile": "2026-11-22T10:00:00Z"}
+    }
+  ],
+  "retention_days": 30
+}
