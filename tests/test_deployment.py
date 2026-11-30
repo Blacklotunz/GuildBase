@@ -69,11 +69,12 @@ class DeploymentTests(unittest.TestCase):
     def test_repository_subpath_bundle_and_upload_allowlist(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for name in ('index.html', 'app.js', 'styles.css', 'favicon.svg'):
+            for name in ('index.html', 'app.js', 'styles.css', 'favicon.svg', 'service.json'):
                 shutil.copy2(ROOT / 'web' / name, root / name)
             (root / 'data').mkdir()
             shutil.copy2(ROOT / 'tests/fixtures/site.json', root / 'data/site.json')
             shutil.copy2(ROOT / 'players.json', root / 'data/players.json')
+            shutil.copy2(ROOT / 'dungeons.json', root / 'data/dungeons.json')
             validate(root)
             for path in ('styles.css', 'app.js', 'data/site.json'):
                 self.assertEqual(urljoin('https://example.github.io/GuildBase/', path),

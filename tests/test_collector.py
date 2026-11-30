@@ -5,7 +5,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from collector.collect import ApiResult, collect, empty_state, merge_member, public_projection, write_json
+from collector.collect import ApiResult, collect, empty_state, merge_member, public_projection, write_json, dungeon_statistics, prune_state
 
 
 NOW = datetime(2026, 11, 22, 12, 0, tzinfo=timezone.utc)
@@ -54,6 +54,46 @@ class FakeClient:
 
 
 class CollectorTests(unittest.TestCase):
+    def test_dungeon_evidence_is_strict_boss_mapping_not_completion(self):
+        payload={'categories':[{'sub_categories':[{'statistics':[
+            {'id':63573,'name':'Durgen Dirgehammer Kills (Hall of Thanes)','quantity':1.0,'last_updated_timestamp':1795428244000},
+            {'id':63571,'name':"Rath'mael Kills (Ruins of Lordaeron)",'quantity':0},
+            {'id':15027,'name':'Bazzalan','quantity':5},
+            {'id':63570,'name':'Localized or changed name','quantity':9}]}]}]}
+        evidence=dungeon_statistics(payload,'2026-11-30T17:00:00Z')
+        self.assertEqual(len(evidence),1)
+        self.assertEqual(evidence[0]['dungeon_id'],'hall-of-thanes')
+        self.assertEqual(evidence[0]['kind'],'boss_statistic')
+        self.assertNotIn('completed', evidence[0])
+        self.assertEqual(evidence[0]['source_updated_at'],'2026-11-23T10:04:04Z')
+
+    def test_dungeon_failures_keep_timestamp_empty_is_known_and_wrong_character_rejected(self):
+        responses=self.scan_responses()
+        endpoint='/profile/wow/character/muriz-zone/achievements/statistics'
+        state=self.first_state()
+        state['members']['101']['dungeon_evidence']=[{'dungeon_id':'hall-of-thanes','kind':'boss_statistic'}]
+        state['members']['101']['freshness']['dungeons']='2026-11-21T12:00:00Z'
+        responses[endpoint]=result({},ok=False)
+        state,public=collect(CONFIG,state,NOW,FakeClient(responses))
+        self.assertEqual(public['scan']['status'],'partial')
+        self.assertEqual(state['members']['101']['freshness']['dungeons'],'2026-11-21T12:00:00Z')
+        self.assertEqual(len(state['members']['101']['dungeon_evidence']),1)
+        responses[endpoint]=result({'character':{'id':999},'categories':[]})
+        state,_=collect(CONFIG,state,NOW,FakeClient(responses))
+        self.assertEqual(state['scans'][-1]['requests'][-1]['outcome'],'failed')
+        responses[endpoint]=result({'character':{'id':101},'categories':[{'statistics':None}]})
+        state,_=collect(CONFIG,state,NOW,FakeClient(responses))
+        self.assertEqual(state['members']['101']['freshness']['dungeons'],'2026-11-21T12:00:00Z')
+        responses[endpoint]=result({'character':{'id':101},'categories':[]})
+        state,public=collect(CONFIG,state,NOW,FakeClient(responses))
+        self.assertEqual(state['scans'][-1]['requests'][-1]['outcome'],'empty')
+        self.assertEqual(state['members']['101']['dungeon_evidence'],[])
+        self.assertIn('dungeons', public['members'][0]['freshness'])
+        from datetime import timedelta
+        state['members']['101']['last_seen_at']=(NOW+timedelta(days=31)).isoformat()
+        prune_state(state,NOW+timedelta(days=31),30)
+        self.assertNotIn('dungeons',state['members']['101']['freshness'])
+
     def first_state(self):
         state = empty_state(NOW)
         merge_member(state, MEMBER, "2026-11-22T12:00:00Z", professions(), equipment())
@@ -163,12 +203,13 @@ class CollectorTests(unittest.TestCase):
             "/profile/wow/character/muriz-zone": result({"name": "Muriz", "surname": "Zone", "level": 26}),
             "/profile/wow/character/muriz-zone/professions": professions(),
             "/profile/wow/character/muriz-zone/equipment": equipment(),
+            "/profile/wow/character/muriz-zone/achievements/statistics": result({'character': {'id':101}, 'categories': []}),
         }
 
     def test_below_ten_404_is_expected_and_details_are_retried(self):
         responses = self.scan_responses()
         responses["/data/wow/guild/il-magazzino/roster"].data["members"][0]["character"]["level"] = 9
-        for suffix in ("", "/professions", "/equipment"):
+        for suffix in ("", "/professions", "/equipment", "/achievements/statistics"):
             responses["/profile/wow/character/muriz-zone" + suffix] = ApiResult(False, 404, None, {}, "HTTP 404")
         state, public = collect(CONFIG, empty_state(NOW), NOW, FakeClient(responses))
         self.assertEqual(public["scan"]["status"], "ok")
@@ -176,10 +217,10 @@ class CollectorTests(unittest.TestCase):
         self.assertFalse(public["members"][0]["details_eligible"])
         self.assertEqual(public["members"][0]["level"], 9)
         self.assertEqual(public["members"][0]["primary_professions"], [])
-        self.assertEqual(len(state["scans"][-1]["requests"]), 4)
+        self.assertEqual(len(state["scans"][-1]["requests"]), 5)
         self.assertEqual(state["scans"][-1]["requests"][1]["outcome"], "unavailable_below_level_10")
         state, _ = collect(CONFIG, state, NOW, FakeClient(responses))
-        self.assertEqual(len(state["scans"][-1]["requests"]), 4)
+        self.assertEqual(len(state["scans"][-1]["requests"]), 5)
         responses["/data/wow/guild/il-magazzino/roster"].data["members"][0]["character"]["level"] = 10
         _, public = collect(CONFIG, state, NOW, FakeClient(responses))
         self.assertEqual(public["scan"]["status"], "partial")

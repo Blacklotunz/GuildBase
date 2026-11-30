@@ -1,0 +1,145 @@
+import {agendaSlots} from './calendar.mjs';
+import {organizerPage} from './organizer.mjs';
+const DAY=86400000;
+const json=(value,status=200,headers={})=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}});
+const fail=(status,message)=>{throw Object.assign(new Error(message),{status})};
+const text=(v,max=100)=>typeof v==='string'&&v.length>0&&v.length<=max;
+const hash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)))).map(b=>b.toString(16).padStart(2,'0')).join('');
+const canonical=value=>JSON.stringify(value,(_key,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v);
+const token=()=>Array.from(crypto.getRandomValues(new Uint8Array(32))).map(b=>b.toString(16).padStart(2,'0')).join('');
+export async function cleanup(env,now=new Date()) {
+  const cutoff=new Date(now-DAY*30).toISOString();
+  await env.DB.batch(['DELETE FROM groups WHERE starts_at < ?','DELETE FROM completions WHERE confirmed_at < ?','DELETE FROM commands WHERE created_at < ?','DELETE FROM audit WHERE created_at < ?'].map(sql=>env.DB.prepare(sql).bind(cutoff)));
+}
+async function roster(env) {
+  if(env.TEST_ROSTER)return env.TEST_ROSTER;
+  const response=await fetch(env.ROSTER_URL||'https://mbarisione.github.io/GuildBase/data/site.json',{cf:{cacheTtl:60}});
+  if(!response.ok)fail(503,'Roster temporaneamente non disponibile.');
+  const data=await response.json();
+  if(!Array.isArray(data.members)||!data.last_success_at||Date.now()-Date.parse(data.last_success_at)>30*DAY)fail(503,'Il roster deve essere aggiornato prima di modificare i gruppi.');return data;
+}
+async function validateDungeon(env,id,booking=true) {
+  let data=env.TEST_CATALOG;
+  if(!data){const response=await fetch(env.CATALOG_URL||'https://mbarisione.github.io/GuildBase/data/dungeons.json',{cf:{cacheTtl:300}});if(!response.ok)fail(503,'Catalogo temporaneamente non disponibile.');data=await response.json();}
+  if(!text(id)||!data.dungeons.some(d=>d.id===id&&(!booking||d.party_size===5)))fail(400,'Scegli un dungeon valido dal catalogo; per i gruppi occorre una dimensione verificata di cinque giocatori.');
+}
+async function validateCharacter(env,id) {
+  if(!text(id)||!(await roster(env)).members.some(m=>String(m.id)===id))fail(400,'Personaggio non presente nel roster attuale.');
+}
+async function snapshot(env,now) {
+  const groups=(await env.DB.prepare('SELECT slot,starts_at,dungeon_id,creator_id,revision,cancelled,updated_at FROM groups ORDER BY starts_at').all()).results;
+  const reservations=(await env.DB.prepare('SELECT r.slot,r.participant_id,p.nickname,r.character_id,s.role,r.seat,r.confirmed_revision FROM reservations r JOIN participants p ON p.id=r.participant_id JOIN seats s ON s.seat=r.seat ORDER BY r.slot,r.seat').all()).results;
+  const completions=(await env.DB.prepare('SELECT c.character_id,c.dungeon_id,c.confirmed_at,c.participant_id,p.nickname FROM completions c JOIN participants p ON p.id=c.participant_id').all()).results;
+  return {server_time:now.toISOString(),timezone:'Europe/Rome',retention_days:30,slots:agendaSlots(now),groups:groups.map(g=>({...g,participants:reservations.filter(r=>r.slot===g.slot)})),manual_completions:completions};
+}
+async function authorize(request,env,admin=false) {
+  if(admin && env.TRUST_SITES_AUTH==='true' && env.ORGANIZER_EMAIL && request.headers.get('oai-authenticated-user-id') && request.headers.get('oai-authenticated-user-email')===env.ORGANIZER_EMAIL)return {id:'_organizer'};
+  const credential=request.headers.get('Authorization')?.replace(/^Bearer /,'');
+  if(!credential||credential.length>512)fail(401,'Credenziale di invito richiesta.');
+  if(admin){if(!env.ORGANIZER_KEY||env.ORGANIZER_KEY.length<32||await hash(credential)!==await hash(env.ORGANIZER_KEY))fail(401,'Credenziale organizzatore non valida.');return {id:'_organizer'};}
+  const participant=await env.DB.prepare('SELECT id,nickname FROM participants WHERE token_hash=?').bind(await hash(credential)).first();
+  if(!participant)fail(401,'Invito non valido o revocato. Chiedi un nuovo codice all’organizzatore.');return participant;
+}
+async function applyCommand(env,actor,body,path,now,makeStatements) {
+  if(!text(body.request_id,100)||!/^[-a-zA-Z0-9_]{8,100}$/.test(body.request_id))fail(400,'Identificatore della richiesta mancante.');
+  const digest=await hash(canonical([path,body]));
+  const old=await env.DB.prepare('SELECT body_hash FROM commands WHERE participant_id=? AND request_id=?').bind(actor.id,body.request_id).first();
+  if(old){if(old.body_hash!==digest)fail(409,'Identificatore già usato per una richiesta diversa.');return;}
+  const statements=[],once='NOT EXISTS (SELECT 1 FROM commands WHERE participant_id=? AND request_id=?)';
+  const add=(sql,values=[])=>statements.push(env.DB.prepare(sql).bind(...values));
+  const guard=(condition,values=[])=>add(`INSERT INTO _checks(ok) SELECT CASE WHEN (${condition}) THEN 1 ELSE 0 END WHERE ${once}`,[...values,actor.id,body.request_id]);
+  const mutate=(sql,values=[])=>add(sql.replaceAll('$ONCE',once),[...values,actor.id,body.request_id]);
+  add('INSERT INTO _checks(ok) SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM commands WHERE participant_id=? AND request_id=? AND body_hash<>?) THEN 1 ELSE 0 END',[actor.id,body.request_id,digest]);
+  await makeStatements({add,guard,mutate});
+  add(`INSERT INTO commands(participant_id,request_id,body_hash,created_at) SELECT ?,?,?,? WHERE ${once}`,[actor.id,body.request_id,digest,now.toISOString(),actor.id,body.request_id]);
+  add('DELETE FROM _checks');
+  try{await env.DB.batch(statements);}catch(_){fail(409,'Il gruppo è cambiato, il posto non è più libero o il personaggio non è associato al tuo invito. Aggiorna e riprova.');}
+}
+function reservation({guard,mutate},actor,body,now) {
+  if(!text(body.character_id)||!['tank','healer','dps'].includes(body.role)||!Number.isInteger(body.revision))fail(400,'Scegli personaggio, ruolo e revisione del gruppo.');
+  guard('EXISTS (SELECT 1 FROM groups WHERE slot=? AND cancelled=0 AND starts_at>? AND revision=?)',[body.slot,now.toISOString(),body.revision]);
+  guard('EXISTS (SELECT 1 FROM participant_characters WHERE participant_id=? AND character_id=?)',[actor.id,body.character_id]);
+  mutate(`INSERT INTO reservations(slot,participant_id,character_id,seat,confirmed_revision,updated_at)
+    SELECT ?,?,?,(SELECT s.seat FROM seats s WHERE s.role=? AND NOT EXISTS(SELECT 1 FROM reservations r WHERE r.slot=? AND r.seat=s.seat AND r.participant_id<>?) ORDER BY s.seat LIMIT 1),?,? WHERE $ONCE
+    ON CONFLICT(slot,participant_id) DO UPDATE SET character_id=excluded.character_id,seat=excluded.seat,confirmed_revision=excluded.confirmed_revision,updated_at=excluded.updated_at`,[body.slot,actor.id,body.character_id,body.role,body.slot,actor.id,body.revision,now.toISOString()]);
+}
+export async function handle(request,env,now=new Date()) {
+  const origin=request.headers.get('Origin'),allowed=(env.ALLOWED_ORIGINS||'https://mbarisione.github.io').split(',').map(v=>v.trim());
+  const sameOrigin=origin===new URL(request.url).origin;
+  const cors=origin&&(allowed.includes(origin)||sameOrigin)?{'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'GET, POST, OPTIONS'}:{};
+  try{
+    if(origin&&!allowed.includes(origin)&&!sameOrigin)fail(403,'Origine non autorizzata.');
+    if(request.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
+    if(!env.DB)fail(503,'Servizio condiviso non configurato.');await cleanup(env,now);
+    const path=new URL(request.url).pathname.replace(/\/$/,'')||'/';
+    if(request.method==='GET'&&path==='/organizer'){
+      let authenticated=false;try{await authorize(request,env,true);authenticated=true;}catch(_){}
+      return new Response(organizerPage(authenticated),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Frame-Options':'DENY'}});
+    }
+    if(request.method==='GET'&&path==='/agenda')return json(await snapshot(env,now),200,cors);
+    if(request.method==='POST'&&path==='/maintenance'){
+      // This endpoint can only perform the same expired-record cleanup as a public GET.
+      return json({ok:true},200,cors);
+    }
+    const actor=await authorize(request,env,path.startsWith('/admin/'));
+    if(request.method==='GET'&&path==='/admin/participants')return json({participants:(await env.DB.prepare('SELECT id,nickname,created_at FROM participants ORDER BY nickname').all()).results,associations:(await env.DB.prepare('SELECT participant_id,character_id FROM participant_characters').all()).results},200,cors);
+    if(request.method==='GET'&&path==='/admin/roster')return json({members:(await roster(env)).members.map(m=>({id:String(m.id),name:m.name}))},200,cors);
+    if(request.method==='GET'&&path==='/me')return json({...actor,character_ids:(await env.DB.prepare('SELECT character_id FROM participant_characters WHERE participant_id=?').bind(actor.id).all()).results.map(r=>r.character_id)},200,cors);
+    if(request.method!=='POST')fail(405,'Metodo non supportato.');
+    const raw=await request.text();if(raw.length>8192)fail(413,'Richiesta troppo grande.');let body;try{body=JSON.parse(raw);}catch(_){fail(400,'Richiesta non valida.');}
+    if(!body||typeof body!=='object'||Array.isArray(body))fail(400,'Richiesta non valida.');
+    if(path==='/admin/participants'){
+      if(!text(body.nickname,40)||!Array.isArray(body.character_ids)||body.character_ids.length>30)fail(400,'Nickname o personaggi non validi.');
+      const ids=[...new Set(body.character_ids)];for(const id of ids)await validateCharacter(env,id);
+      const id=crypto.randomUUID(),credential=token();
+      try{await env.DB.batch([env.DB.prepare('INSERT INTO participants VALUES (?,?,?,?)').bind(id,body.nickname.trim(),await hash(credential),now.toISOString()),...ids.map(char=>env.DB.prepare('INSERT INTO participant_characters VALUES (?,?)').bind(id,char))]);}catch(_){fail(409,'Nickname o personaggio già associato.');}
+      return json({id,nickname:body.nickname.trim(),credential},201,cors);
+    }
+    if(path==='/admin/rotate'){
+      if(!text(body.participant_id))fail(400,'Partecipante non valido.');const credential=token();
+      const result=await env.DB.prepare('UPDATE participants SET token_hash=? WHERE id=?').bind(await hash(credential),body.participant_id).run();
+      if(!result.meta.changes)fail(404,'Partecipante non trovato.');return json({id:body.participant_id,credential},200,cors);
+    }
+    if(path==='/admin/characters'){
+      if(!text(body.participant_id)||!Array.isArray(body.character_ids)||body.character_ids.length>30)fail(400,'Associazioni non valide.');
+      const ids=[...new Set(body.character_ids)];for(const id of ids)await validateCharacter(env,id);
+      const existing=(await env.DB.prepare('SELECT character_id FROM participant_characters WHERE participant_id=?').bind(body.participant_id).all()).results.map(r=>r.character_id);
+      try{await env.DB.batch([...existing.filter(id=>!ids.includes(id)).map(id=>env.DB.prepare('DELETE FROM participant_characters WHERE participant_id=? AND character_id=?').bind(body.participant_id,id)),...ids.filter(id=>!existing.includes(id)).map(id=>env.DB.prepare('INSERT INTO participant_characters VALUES (?,?)').bind(body.participant_id,id))]);}catch(_){fail(409,'Personaggio già associato a un altro partecipante.');}return json({ok:true},200,cors);
+    }
+    if(path==='/admin/revoke'){
+      await env.DB.batch([env.DB.prepare('DELETE FROM groups WHERE creator_id=?').bind(body.participant_id),env.DB.prepare('DELETE FROM participants WHERE id=?').bind(body.participant_id)]);return json({ok:true},200,cors);
+    }
+    if(!['/propose','/reserve','/leave','/cancel','/change-dungeon','/completion','/admin/correct'].includes(path))fail(404,'Operazione non trovata.');
+    if(['/propose','/change-dungeon','/completion'].includes(path))await validateDungeon(env,body.dungeon_id,path!=='/completion');
+    if(body.character_id)await validateCharacter(env,body.character_id);
+    if(path!=='/completion'&&!text(body.slot))fail(400,'Orario non valido.');
+    await applyCommand(env,actor,body,path,now,async statements=>{
+      const {guard,mutate}=statements;
+      if(path==='/propose'){
+        const slot=agendaSlots(now).find(s=>s.slot===body.slot);if(!slot)fail(400,'Scegli un orario disponibile nelle prossime quattro settimane.');
+        guard('NOT EXISTS (SELECT 1 FROM groups WHERE slot=? AND cancelled=0)',[body.slot]);
+        mutate(`INSERT INTO groups(slot,starts_at,dungeon_id,creator_id,revision,cancelled,updated_at) SELECT ?,?,?,?,1,0,? WHERE $ONCE ON CONFLICT(slot) DO UPDATE SET dungeon_id=excluded.dungeon_id,creator_id=excluded.creator_id,revision=groups.revision+1,cancelled=0,updated_at=excluded.updated_at`,[body.slot,slot.starts_at,body.dungeon_id,actor.id,now.toISOString()]);
+        if(body.character_id){
+          guard('EXISTS (SELECT 1 FROM participant_characters WHERE participant_id=? AND character_id=?)',[actor.id,body.character_id]);if(!['tank','healer','dps'].includes(body.role))fail(400,'Ruolo non valido.');
+          mutate(`INSERT INTO reservations(slot,participant_id,character_id,seat,confirmed_revision,updated_at) SELECT ?,?,?,(SELECT MIN(seat) FROM seats WHERE role=?),(SELECT revision FROM groups WHERE slot=?),? WHERE $ONCE`,[body.slot,actor.id,body.character_id,body.role,body.slot,now.toISOString()]);
+        }
+      }else if(path==='/reserve')reservation(statements,actor,body,now);
+      else if(path==='/completion'){
+        if(typeof body.completed!=='boolean')fail(400,'Conferma non valida.');guard('EXISTS (SELECT 1 FROM participant_characters WHERE participant_id=? AND character_id=?)',[actor.id,body.character_id]);
+        if(body.completed)mutate(`INSERT INTO completions SELECT ?,?,?,? WHERE $ONCE ON CONFLICT(character_id,dungeon_id) DO UPDATE SET confirmed_at=excluded.confirmed_at,participant_id=excluded.participant_id`,[actor.id,body.character_id,body.dungeon_id,now.toISOString()]);
+        else mutate('DELETE FROM completions WHERE participant_id=? AND character_id=? AND dungeon_id=? AND $ONCE',[actor.id,body.character_id,body.dungeon_id]);
+      }else{
+        guard('EXISTS (SELECT 1 FROM groups WHERE slot=? AND starts_at>? AND cancelled=0)',[body.slot,now.toISOString()]);
+        if(path==='/leave')mutate('DELETE FROM reservations WHERE slot=? AND participant_id=? AND $ONCE',[body.slot,actor.id]);
+        if(path==='/admin/correct')mutate('DELETE FROM reservations WHERE slot=? AND participant_id=? AND $ONCE',[body.slot,body.participant_id]);
+        if(path==='/cancel'||path==='/change-dungeon'){
+          guard('EXISTS (SELECT 1 FROM groups WHERE slot=? AND creator_id=? AND revision=?)',[body.slot,actor.id,body.revision]);
+          if(path==='/cancel'){mutate('DELETE FROM reservations WHERE slot=? AND $ONCE',[body.slot]);mutate('UPDATE groups SET cancelled=1,revision=revision+1,updated_at=? WHERE slot=? AND $ONCE',[now.toISOString(),body.slot]);}
+          else mutate('UPDATE groups SET dungeon_id=?,revision=revision+1,updated_at=? WHERE slot=? AND dungeon_id<>? AND $ONCE',[body.dungeon_id,now.toISOString(),body.slot,body.dungeon_id]);
+        }
+      }
+      mutate('INSERT INTO audit SELECT ?,?,?,?,? WHERE $ONCE',[crypto.randomUUID(),actor.id,path,body.slot||body.character_id,now.toISOString()]);
+    });return json(await snapshot(env,now),200,cors);
+  }catch(error){return json({error:error.status?error.message:'Servizio condiviso temporaneamente non disponibile.'},error.status||503,cors);}
+}
+export default {fetch(request,env){return handle(request,env)},scheduled(_event,env,ctx){ctx.waitUntil(cleanup(env));}};

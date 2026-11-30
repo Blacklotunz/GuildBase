@@ -25,6 +25,7 @@ def main() -> None:
     validate_players(players)
     (DIST / "data").mkdir(exist_ok=True)
     (DIST / "data" / "players.json").write_text(json.dumps(players, ensure_ascii=False, indent=2), encoding="utf-8")
+    shutil.copy2(ROOT / 'dungeons.json', DIST / 'data' / 'dungeons.json')
     version = hashlib.sha256((WEB / "app.js").read_bytes() + (WEB / "styles.css").read_bytes()).hexdigest()[:12]
     html = (DIST / "index.html").read_text(encoding="utf-8")
     html = html.replace('href="styles.css"', f'href="styles.css?v={version}"').replace('src="app.js"', f'src="app.js?v={version}"')

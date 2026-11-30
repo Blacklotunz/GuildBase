@@ -24,6 +24,8 @@
       <a href="#news" data-route="news"><span aria-hidden="true">≋</span>Novità della gilda</a>
       <a href="#guild" data-route="guild"><span aria-hidden="true">▦</span>Panoramica gilda</a>
       <a href="#professions" data-route="professions"><span aria-hidden="true">⚒</span>Professioni</a>
+      <a href="#dungeons" data-route="dungeons"><span aria-hidden="true">♜</span>Dungeon</a>
+      <a href="#calendar" data-route="calendar"><span aria-hidden="true">▤</span>Calendario</a>
     </nav>
     <main id="content" tabindex="-1">
       <p id="source-status" class="source-status" role="status">Caricamento dei dati della gilda…</p>
@@ -59,10 +61,22 @@
         <div class="page-heading"><p class="eyebrow">IL SAPER FARE DEL MAGAZZINO</p><h1 id="professions-title">Professioni</h1><p>Primarie e secondarie di tutta la gilda. Apri una professione per vedere ogni punteggio.</p></div>
         <p id="profession-coverage" class="muted"></p><div id="profession-list" class="profession-grid"></div>
       </section>
+      <section id="view-dungeons" class="view" aria-labelledby="dungeons-title" hidden>
+        <div class="page-heading"><p class="eyebrow">ESPLORA FOREVER</p><h1 id="dungeons-title">Dungeon</h1><p>Consigli per il tuo principale, evidenze dei boss e conferme della gilda.</p></div>
+        <div id="dungeon-recommendation"></div><div id="dungeon-list" class="dungeon-grid"></div>
+        <details class="catalog-notes"><summary>Fonti e copertura del catalogo</summary><div id="catalog-sources"></div></details>
+      </section>
+      <section id="view-calendar" class="view" aria-labelledby="calendar-title" hidden>
+        <div class="page-heading"><p class="eyebrow">ORGANIZZIAMOCI INSIEME</p><h1 id="calendar-title">Calendario</h1><p>Prossime quattro settimane · martedì, giovedì, sabato e domenica · Europe/Rome. Le 21:00 e le 23:00 sono orari di partenza; la durata non è prestabilita.</p></div>
+        <div id="participant-panel"></div>
+        <div class="section-heading"><p id="agenda-status" role="status" aria-live="polite"></p><button id="refresh-agenda" class="button quiet" type="button">Aggiorna gruppi</button></div>
+        <div id="agenda-list" class="agenda-list"></div><details id="past-agenda" class="catalog-notes"><summary>Gruppi passati · sola lettura · 30 giorni</summary><div id="past-groups"></div></details>
+      </section>
       <noscript>Per navigare nel tracker attiva JavaScript nel browser.</noscript>
       <footer>Dati Blizzard Profile API · Progetto indipendente, non affiliato a Blizzard.<br>Gli orari indicano osservazioni tra scansioni, non l’ora esatta dell’attività in gioco.</footer>
     </main>
   </div>
   <dialog id="character-dialog" aria-labelledby="dialog-title"><form method="dialog" class="dialog-toolbar"><button class="button quiet" autofocus>Chiudi dettagli</button></form><div id="dialog-content"></div></dialog>
+  <dialog id="shared-dialog" aria-labelledby="shared-dialog-title"><form method="dialog" class="dialog-toolbar"><button class="button quiet" autofocus>Chiudi</button></form><div id="shared-content"></div><p id="shared-message" role="status" aria-live="polite"></p></dialog>
 </body>
 </html>

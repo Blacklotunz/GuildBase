@@ -12,6 +12,7 @@ import base64
 import copy
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -279,10 +280,47 @@ def append_event(
     )
 
 
+def valid_statistics(payload: dict) -> bool:
+    def category(value):
+        return (isinstance(value, dict)
+                and isinstance(value.get('statistics', []), list)
+                and all(isinstance(s, dict) for s in value.get('statistics', []))
+                and isinstance(value.get('sub_categories', []), list)
+                and all(category(c) for c in value.get('sub_categories', [])))
+    return isinstance(payload.get('categories'), list) and all(category(c) for c in payload['categories'])
+
+
+def dungeon_statistics(payload: dict, observed_at: str) -> list[dict]:
+    """Strictly mapped boss evidence; never claim a complete character run."""
+    catalog = read_json(ROOT / 'dungeons.json', {'dungeons': []})
+    mapping = {d['statistic_id']: d for d in catalog['dungeons'] if d.get('statistic_id')}
+    evidence = {}
+    def visit(category):
+        for item in category.get('statistics', []):
+            dungeon = mapping.get(item.get('id'))
+            count = item.get('quantity')
+            if (dungeon and item.get('name') == dungeon['statistic_name']
+                    and isinstance(count, (int, float)) and not isinstance(count, bool)
+                    and math.isfinite(count) and count > 0):
+                timestamp = item.get('last_updated_timestamp')
+                try:
+                    updated = iso(datetime.fromtimestamp(timestamp / 1000, timezone.utc)) if timestamp else None
+                except (TypeError, ValueError, OSError, OverflowError):
+                    updated = None
+                evidence[dungeon['id']] = {'dungeon_id': dungeon['id'], 'kind': 'boss_statistic',
+                    'statistic_id': item['id'], 'name': dungeon['statistic_name'], 'count': count,
+                    'source_updated_at': updated, 'observed_at': observed_at}
+        for child in category.get('sub_categories', []):
+            visit(child)
+    for category in payload['categories']:
+        visit(category)
+    return list(evidence.values())
+
+
 def merge_member(
     state: dict[str, Any], incoming: dict[str, Any], observed_at: str,
     professions: ApiResult | None, equipment: ApiResult | None,
-    profile_ok: bool = True,
+    profile_ok: bool = True, dungeon_result: ApiResult | None = None,
 ) -> None:
     previous = state["members"].get(incoming["id"])
     member = copy.deepcopy(previous) if previous else {
@@ -349,6 +387,9 @@ def merge_member(
             member["equipment"] = current_equipment
             member["freshness"]["equipment"] = observed_at
 
+    if dungeon_result and dungeon_result.ok and dungeon_result.data is not None:
+        member['dungeon_evidence'] = dungeon_statistics(dungeon_result.data, observed_at)
+        member['freshness']['dungeons'] = observed_at
     state["members"][incoming["id"]] = member
 
 
@@ -368,7 +409,8 @@ def prune_state(state: dict[str, Any], now: datetime, retention_days: int) -> No
     }
     for member in state["members"].values():
         for dataset, fields in (("professions", ("primary_professions", "secondary_professions")),
-                                ("equipment", ("equipment",))):
+                                ("equipment", ("equipment",)),
+                                ("dungeons", ("dungeon_evidence",))):
             refreshed = parse_time(member.get("freshness", {}).get(dataset))
             if refreshed is None or refreshed < cutoff:
                 for field in fields:
@@ -421,6 +463,7 @@ def public_projection(
                     event for event in member_events if event["kind"].startswith("equipment:")
                 ],
                 "freshness": stored.get("freshness", {}),
+                "dungeon_evidence": stored.get("dungeon_evidence", []),
             }
         )
     members.sort(key=lambda item: (-item["level"], item["name"].casefold()))
@@ -447,7 +490,7 @@ def collect(
     requests = []
 
     def request(path: str, dataset: str, slug: str | None = None,
-                eligible: bool = True) -> ApiResult:
+                eligible: bool = True, expected_id: str | None = None) -> ApiResult:
         response = client.get(path, config["namespace"], config["locale"])
         valid = response.ok and isinstance(response.data, dict)
         empty = False
@@ -458,6 +501,10 @@ def collect(
             empty = valid and all(not response.data[key] for key in keys)
         elif valid and dataset == "profile":
             valid = isinstance(response.data.get("level"), int)
+        elif valid and dataset == 'dungeon_statistics':
+            valid = (valid_statistics(response.data)
+                     and str(response.data.get('character', {}).get('id')) == expected_id)
+            empty = valid and not response.data['categories']
         expected_unavailable = not eligible and not response.ok and response.status == 404
         outcome = ("unavailable_below_level_10" if expected_unavailable else
                    "empty" if empty else "ok" if valid else "failed")
@@ -536,7 +583,11 @@ def collect(
             equipment = request(
                 f"/profile/wow/character/{incoming['slug']}/equipment", "equipment", incoming["slug"], eligible
             )
-            merge_member(state, incoming, observed_at, professions, equipment, profile_ok=profile.ok)
+            dungeons = request(
+                f"/profile/wow/character/{incoming['slug']}/achievements/statistics",
+                'dungeon_statistics', incoming['slug'], eligible, expected_id=str(incoming['id']))
+            merge_member(state, incoming, observed_at, professions, equipment,
+                         profile_ok=profile.ok, dungeon_result=dungeons)
 
         status = "partial" if partial or any(r["outcome"] == "failed" for r in requests) else "ok"
         if status == "ok":

@@ -2,6 +2,13 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { romeDay, todayChanges, readSelection, saveSelection, personalMembers, professionGroups } = require('../web/app.js');
 const { personalMain, playerGroups, gainEvents } = require('../web/app.js');
+const { recommendedDungeons } = require('../web/app.js');
+test('dungeon recommendations use explicit main and verified Forever ranges only',()=>{
+ const catalog={dungeons:[{id:'verified',recommended_min:24,recommended_max:29},{id:'unknown',recommended_min:null,recommended_max:null}]};
+ assert.deepEqual(recommendedDungeons(catalog,{level:26}).map(d=>d.id),['verified']);
+ assert.deepEqual(recommendedDungeons(catalog,{level:30}),[]);
+ assert.deepEqual(recommendedDungeons(catalog,null),[]);
+});
 
 test('explicit main overrides suggestion and legacy numeric IDs migrate', () => {
   const data={members:[{id:'1',name:'Ada',level:30},{id:'2',name:'Zed',level:10}]};

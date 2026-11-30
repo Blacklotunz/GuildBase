@@ -19,6 +19,8 @@ const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://localhost');
  if(url.pathname==='/GuildBase/data/site.json'){res.setHeader('Content-Type','application/json');return res.end(JSON.stringify(servedData));}
  if(url.pathname==='/GuildBase/data/players.json'){res.setHeader('Content-Type','application/json');return res.end(JSON.stringify(servedMapping));}
+ if(url.pathname==='/GuildBase/data/dungeons.json'){res.setHeader('Content-Type','application/json');return res.end(fs.readFileSync(path.join(root,'dungeons.json')));}
+ if(url.pathname==='/GuildBase/service.json'){res.setHeader('Content-Type','application/json');return res.end(JSON.stringify({api_url:null}));}
  const name={'/GuildBase/':'index.html','/GuildBase/app.js':'app.js','/GuildBase/styles.css':'styles.css','/GuildBase/favicon.svg':'favicon.svg'}[url.pathname];
  if(!name){res.statusCode=404;return res.end();}
  res.setHeader('Content-Type',name.endsWith('.js')?'application/javascript':name.endsWith('.css')?'text/css':name.endsWith('.svg')?'image/svg+xml':'text/html');
@@ -43,7 +45,7 @@ const shotDir=process.env.QA_SCREENSHOT_DIR||os.tmpdir();
    if(!live)await page.clock.install({time:new Date('2026-11-30T13:00:00Z')});
    const dataPromise=page.waitForResponse(r=>r.url().includes('data/site.json')).then(r=>r.json());
    await page.goto(url,{waitUntil:'networkidle'});const data=await dataPromise;await page.locator('#onboarding').waitFor();
-   assert.equal(await page.locator('.navigation a').count(),5);
+   assert.equal(await page.locator('.navigation a').count(),7);
    await page.getByRole('button',{name:'Non ora',exact:true}).click();await page.reload({waitUntil:'networkidle'});await page.locator('#roster-count').filter({hasText:'personaggi'}).waitFor();
    assert.equal(await page.locator('#onboarding').isVisible(),false);
    await page.getByRole('button',{name:'Scegli i miei personaggi',exact:true}).click();await page.locator('#selection-form').waitFor();
@@ -82,17 +84,17 @@ const shotDir=process.env.QA_SCREENSHOT_DIR||os.tmpdir();
    assert.equal(await page.locator('.view:visible').count(),1);
    assert.equal(await page.locator('.navigation a[aria-current=page]').count(),1);
    assert.equal(requests,beforeRequests,'navigation/details must not refetch data');
-   for(const route of ['home','characters','news','guild','professions']){
+   for(const route of ['home','characters','news','guild','professions','dungeons','calendar']){
      await page.locator(`[data-route=${route}]`).click();await page.locator(`#view-${route}`).waitFor();assert.equal(await page.locator(`#view-${route}`).isVisible(),true);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`overflow ${width}/${route}`);
    }
    await page.getByRole('link',{name:'Home',exact:true}).click();await page.locator('#content').focus();
-   await page.goBack();await page.locator('#view-professions').waitFor();await page.goForward();await page.locator('#view-home').waitFor();
+   await page.goBack();await page.locator('#view-calendar').waitFor();await page.goForward();await page.locator('#view-home').waitFor();
    await page.screenshot({path:path.join(shotDir,`guildbase-${live?'live':'fixture'}-home-${width}.png`),fullPage:true});
    await page.getByRole('link',{name:'Panoramica gilda',exact:true}).click();await page.locator('#content').focus();
    await page.screenshot({path:path.join(shotDir,`guildbase-${live?'live':'fixture'}-guild-${width}.png`),fullPage:true});
    assert.deepEqual(errors,[]);assert.deepEqual(failures,[]);await context.close();
-   console.log(`PASS ${live?'published':'built fixture'} ${width}px: onboarding/dismissal, explicit main, edit/reload, five views, details/ranking, keyboard, no overflow, no console/network errors`);
+   console.log(`PASS ${live?'published':'built fixture'} ${width}px: onboarding/dismissal, explicit main, edit/reload, seven views, details/ranking, keyboard, no overflow, no console/network errors`);
   }
   if(!live){
    for(const mode of ['legacy','malformed','blocked','absent','empty','baseline']){

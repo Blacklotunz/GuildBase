@@ -1,5 +1,7 @@
 # Verifica fonti — 22 novembre 2026
 
+Documento storico della verifica iniziale senza credenziali. I successivi controlli autenticati, il catalogo e la copertura attuale dei dungeon sono documentati nella [verifica del 30 novembre](shared-service.md#copertura-verificata-del-catalogo-e-dei-completamenti).
+
 Il controllo è stato eseguito il **22 novembre 2026 (Europe/Rome)**. La data di controllo non va confusa con la data di aggiornamento dichiarata dalla fonte.
 
 Legenda: **verificato** = letto direttamente per Il Magazzino o per il personaggio indicato; **assente** = la fonte ha risposto validamente senza il campo; **non provato** = accesso impedito o credenziali mancanti.

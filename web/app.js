@@ -208,14 +208,130 @@ function renderProfessions() {
     const list=node("ol");for(const person of group.people){const row=node("li",null,`${person.name} · ${score(person)}`);row.append(node("small","freshness",freshLabel(person.observed_at)));list.append(row);}card.append(list);target.append(card);
   }if(!target.children.length)target.append(empty("Non sono ancora disponibili dati sulle professioni."));
 }
+const shared={catalog:null,url:null,snapshot:null,me:null,credential:null,error:"",busy:false,pending:new Map()};
+const INVITE_KEY="guildbase.participant.session.v1";
+function recommendedDungeons(catalog,main){return (catalog?.dungeons||[]).filter(d=>main&&numeric(main.level)&&numeric(d.recommended_min)&&numeric(d.recommended_max)&&main.level>=d.recommended_min&&main.level<=d.recommended_max);}
+function ownSelected(){return personalMembers(state.data,state.selection.ids).filter(m=>shared.me?.character_ids.includes(String(m.id)));}
+function dungeonById(id){return shared.catalog?.dungeons.find(d=>d.id===id);}
+function characterName(id){return state.data.members.find(m=>String(m.id)===id)?.name||"Personaggio non più nel roster";}
+function saveInvite(value){try{if(value)sessionStorage.setItem(INVITE_KEY,value);else sessionStorage.removeItem(INVITE_KEY);}catch(_){} }
+async function api(path,body,credential=shared.credential){
+  if(!shared.url)throw Error("Servizio condiviso non configurato. Nessuna prenotazione è stata salvata.");
+  let response;
+  try{response=await fetch(shared.url+path,{method:body?"POST":"GET",headers:{...(body?{"Content-Type":"application/json"}:{}),...(credential?{Authorization:"Bearer "+credential}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:"no-store",signal:AbortSignal.timeout(15000)});}catch(_){throw Error("Servizio condiviso non raggiungibile. Esito non verificato: aggiorna i gruppi o riprova la stessa operazione.");}
+  let data;try{data=await response.json();}catch(_){throw Error("Risposta del servizio non valida. Nessuna conferma ricevuta.");}
+  if(!response.ok)throw Error(data.error||`Operazione non riuscita (HTTP ${response.status}).`);
+  return data;
+}
+function sharedStatus(){
+  $("#agenda-status").textContent=shared.busy?"Operazione in corso…":shared.error||(shared.snapshot?`Gruppi condivisi aggiornati il ${formatDate(shared.snapshot.server_time)}. ${shared.snapshot.retention_days} giorni di conservazione.`:"Caricamento dei gruppi condivisi…");
+}
+async function refreshAgenda(){
+  if(shared.busy)return;
+  shared.busy=true;sharedStatus();$("#refresh-agenda").disabled=true;
+  try{const data=await api('/agenda',null,null);if(!Array.isArray(data.slots)||!Array.isArray(data.groups)||!Array.isArray(data.manual_completions))throw Error("Formato agenda non valido.");shared.snapshot=data;shared.error="";}
+  catch(error){shared.error=error.message;}
+  finally{shared.busy=false;$("#refresh-agenda").disabled=false;renderCalendar();}
+}
+async function mutateShared(path,body,button){
+  if(shared.busy)return false;
+  const key=JSON.stringify([path,body]);let command=shared.pending.get(key);
+  if(!command){command={...body,request_id:crypto.randomUUID()};shared.pending.set(key,command);}
+  shared.busy=true;button.disabled=true;$("#shared-message").textContent="Salvataggio condiviso in corso…";sharedStatus();
+  try{shared.snapshot=await api(path,command);shared.pending.delete(key);shared.error="";$("#shared-dialog").close();return true;}
+  catch(error){shared.error=error.message;$("#shared-message").textContent=error.message;return false;}
+  finally{shared.busy=false;button.disabled=false;renderCalendar();}
+}
+function sharedDialog(title){const content=$("#shared-content");content.replaceChildren();const heading=node("h2",null,title);heading.id="shared-dialog-title";content.append(heading);$("#shared-message").textContent="";if(!$("#shared-dialog").open)$("#shared-dialog").showModal();return content;}
+let fieldNumber=0;
+function field(form,title,input){const wrapper=node("div","shared-field"),label=node("label",null,title);input.id=`shared-field-${++fieldNumber}`;label.htmlFor=input.id;wrapper.append(label,input);form.append(wrapper);return input;}
+function selectOptions(items,placeholder){const select=node("select");if(placeholder){const p=node("option",null,placeholder);p.value="";select.append(p);}for(const [value,label] of items){const o=node("option",null,label);o.value=value;select.append(o);}return select;}
+function connectDialog(){
+  const content=sharedDialog("Collega il tuo invito"),form=node("form","shared-form"),input=node("input");input.type="password";input.autocomplete="off";input.required=true;input.maxLength=512;
+  field(form,"Codice privato ricevuto dall’organizzatore",input);form.append(node("p","muted","Usa lo stesso invito su un altro dispositivo. Il codice resta nella sessione di questo browser, separato dalla selezione personale."));
+  const button=node("button","button primary","Collega invito");button.type="submit";form.append(button);
+  form.addEventListener("submit",async event=>{event.preventDefault();button.disabled=true;try{const credential=input.value.trim(),me=await api('/me',null,credential);shared.credential=credential;shared.me=me;saveInvite(credential);input.value="";$("#shared-dialog").close();renderCalendar();}catch(error){$("#shared-message").textContent=error.message;}finally{button.disabled=false;}});content.append(form);input.focus();
+}
+function renderParticipant(){
+  const target=$("#participant-panel");target.replaceChildren();
+  if(!shared.me){const box=empty("Per proporre gruppi o confermare completamenti usa un invito personale dell’organizzatore. La selezione locale dei personaggi non autentica un partecipante.",action("Collega invito",connectDialog,true));target.append(box);}
+  else{const box=node("div","participant-box");box.append(node("strong",null,`Collegato come ${shared.me.nickname}`),node("p","muted",`${ownSelected().length} personaggi selezionati e associati al tuo invito. Le associazioni si modificano tramite l’organizzatore.`),action("Scollega invito",()=>{shared.credential=null;shared.me=null;shared.pending.clear();saveInvite(null);renderCalendar();}));target.append(box);}
+  const link=node("a","organizer-link","Gestione inviti per l’organizzatore");if(shared.url){link.href=shared.url+"/organizer";link.target="_blank";link.rel="noopener";target.append(link);}
+}
+function renderDungeons(){
+  const list=$("#dungeon-list"),intro=$("#dungeon-recommendation"),sources=$("#catalog-sources");list.replaceChildren();intro.replaceChildren();sources.replaceChildren();
+  if(!shared.catalog){list.append(empty("Catalogo non disponibile. Ricarica la pagina tra poco."));return;}
+  const main=personalMain(state.data,state.selection),recommended=new Set(recommendedDungeons(shared.catalog,main).map(d=>d.id));
+  intro.append(main?node("p","muted",`Consigli per ${main.name}, livello ${main.level}. ${recommended.size?"Le fasce sono consigliate dalla fonte Forever.":"Nessuna fascia verificata corrisponde al suo livello."}`):empty("Scegli un principale per ricevere consigli basati sul suo livello.",action("Scegli i miei personaggi",()=>openEditor(),true)));
+  const sorted=[...shared.catalog.dungeons].sort((a,b)=>Number(recommended.has(b.id))-Number(recommended.has(a.id))||(a.recommended_min??999)-(b.recommended_min??999)||a.name.localeCompare(b.name,"en"));
+  for(const d of sorted){const card=node("article",`dungeon-card${recommended.has(d.id)?" recommended":""}`);card.dataset.dungeonId=d.id;card.append(node("h2",null,d.name),node("p","muted",numeric(d.recommended_min)?`Livelli consigliati ${d.recommended_min}–${d.recommended_max} · ${d.party_size} giocatori`:"Fascia e dimensione del gruppo non verificate per Forever"));if(recommended.has(d.id))card.append(node("p","recommendation",`Consigliato: ${main.name} è al livello ${main.level}, nella fascia ${d.recommended_min}–${d.recommended_max}.`));card.append(action("Apri "+d.name,()=>openDungeon(d)));list.append(card);}
+  sources.append(node("p","muted",shared.catalog.notes),node("p","muted","I criteri Spelunker sono account-wide e non vengono attribuiti ai personaggi. Le statistiche dei boss non provano un percorso completo. Le conferme manuali scadono dopo 30 giorni."));
+  for(const source of Object.values(shared.catalog.sources)){const p=node("p"),a=node("a",null,source.title);a.href=source.url;a.target="_blank";a.rel="noopener";p.append(a,node("small","freshness",`Verificato il ${source.checked_at}`));sources.append(p);}
+}
+function openDungeon(d){
+  const content=sharedDialog(d.name),source=shared.catalog.sources[d.source];
+  content.append(node("p","muted",numeric(d.recommended_min)?`Livelli consigliati ${d.recommended_min}–${d.recommended_max} · gruppo da ${d.party_size}`:"Fascia consigliata e dimensione del gruppo: non verificate per Forever."));
+  if(d.range_note)content.append(node("p","muted",d.range_note));
+  const link=node("a",null,source.title);link.href=source.url;link.target="_blank";link.rel="noopener";content.append(link,node("h3",null,"Evidenze automatiche · boss"),node("p","muted","Un boss registrato non prova il completamento dell’intero dungeon. Nessuna evidenza non significa mai completato. Gli orari sono osservazioni, non l’ora di una run."));
+  const list=node("ul","evidence-list");for(const m of state.data.members){const evidence=(m.dungeon_evidence||[]).find(e=>e.dungeon_id===d.id&&e.kind==='boss_statistic');const row=node("li",null,m.name+" · ");row.append(document.createTextNode(evidence?`${evidence.name}: ${evidence.count}`:!m.freshness?.dungeons?"Dati automatici non disponibili":!d.statistic_id?"Completamento sconosciuto: statistica specifica non verificata":"Nessuna evidenza registrata"));if(evidence){row.append(node("small","freshness",freshLabel(evidence.observed_at)));if(evidence.source_updated_at)row.append(node("small","freshness",`Aggiornamento della statistica: ${formatDate(evidence.source_updated_at)}`));}else if(m.freshness?.dungeons)row.append(node("small","freshness",freshLabel(m.freshness.dungeons)));list.append(row);}content.append(list,node("h3",null,"Conferme manuali condivise"));
+  if(!shared.snapshot)content.append(node("p","availability",shared.error||"Servizio condiviso in caricamento: conferme non disponibili."));
+  else{const confirmations=shared.snapshot.manual_completions.filter(c=>c.dungeon_id===d.id);if(!confirmations.length)content.append(node("p","muted","Nessuna conferma manuale registrata."));for(const c of confirmations)content.append(node("p",null,`${characterName(c.character_id)} · confermato da ${c.nickname} il ${formatDate(c.confirmed_at)}`));}
+  if(!shared.me){content.append(action("Collega invito per confermare",connectDialog));return;}
+  const members=ownSelected();if(!members.length){content.append(empty("Seleziona un personaggio associato al tuo invito; l’organizzatore può correggere le associazioni.",action("Modifica i miei personaggi",()=>{$("#shared-dialog").close();openEditor();})));return;}
+  const form=node("form","shared-form"),character=field(form,"Personaggio selezionato",selectOptions(members.map(m=>[String(m.id),m.name]))),mode=field(form,"Correzione della conferma",selectOptions([["true","Confermo il completamento"],["false","Rimuovi la mia conferma"]]));
+  const button=node("button","button primary","Salva conferma condivisa");button.type="submit";form.append(button);form.addEventListener("submit",event=>{event.preventDefault();mutateShared('/completion',{dungeon_id:d.id,character_id:character.value,completed:mode.value==='true'},button)});content.append(form);
+}
+function roleLabel(role){return {tank:"Tank",healer:"Healer",dps:"DPS"}[role]||role;}
+function renderCalendar(){
+  renderParticipant();sharedStatus();const list=$("#agenda-list"),past=$("#past-groups");list.replaceChildren();past.replaceChildren();
+  if(!shared.snapshot){list.append(empty(shared.error||"Caricamento agenda condivisa…"));return;}
+  if(shared.error)list.append(node("p","availability","Mostriamo l’ultima agenda ricevuta. Aggiorna prima di confermare la disponibilità."));
+  const now=Date.parse(shared.snapshot.server_time);
+  for(const slot of shared.snapshot.slots){const group=shared.snapshot.groups.find(g=>g.slot===slot.slot&&!g.cancelled);list.append(groupCard(slot,group));}
+  for(const group of shared.snapshot.groups.filter(g=>Date.parse(g.starts_at)<=now))past.append(groupCard(group,group,true));
+  if(!past.children.length)past.append(empty("Nessun gruppo passato conservato."));
+}
+function groupCard(slot,group,readonly=false){
+  const card=node("article","group-card");card.dataset.slot=slot.slot;card.append(node("h2",null,formatDate(slot.starts_at)));
+  if(group){card.append(node("h3",null,dungeonById(group.dungeon_id)?.name||group.dungeon_id));if(group.cancelled)card.append(node("p","availability","Proposta annullata"));
+    const people=node("ul","party-list");for(const role of ['tank','healer','dps']){const booked=group.participants.filter(p=>p.role===role),capacity=role==='dps'?3:1;const row=node("li");row.append(node("strong",null,`${roleLabel(role)} · ${capacity-booked.length} posti liberi su ${capacity}`));for(const p of booked)row.append(node("span",p.confirmed_revision!==group.revision?"availability":null,`${p.nickname} · ${characterName(p.character_id)}${p.confirmed_revision!==group.revision?" · Dungeon cambiato: da riconfermare":""}`));people.append(row);}card.append(people);
+    if(!readonly)card.append(action("Apri gruppo",()=>groupDialog(slot,group)));}
+  else{card.append(node("p","muted","Orario disponibile · 1 Tank, 1 Healer, 3 DPS"),action("Proponi dungeon",()=>groupDialog(slot,null),true));}
+  return card;
+}
+function groupDialog(slot,group){
+  if(!shared.me){connectDialog();return;}
+  const content=sharedDialog(`${group?"Gestisci gruppo":"Proponi un gruppo"} · ${formatDate(slot.starts_at)}`),members=ownSelected();
+  if(shared.error)content.append(node("p","availability",shared.error));
+  const mine=group?.participants.find(p=>p.participant_id===shared.me.id),creator=group?.creator_id===shared.me.id;
+  const form=node("form","shared-form");let dungeon;
+  if(!group||creator){dungeon=field(form,"Dungeon da cinque giocatori",selectOptions(shared.catalog.dungeons.filter(d=>d.party_size===5).map(d=>[d.id,d.name])));if(group)dungeon.value=group.dungeon_id;}
+  else content.append(node("p",null,dungeonById(group.dungeon_id)?.name||group.dungeon_id));
+  if(!members.length)form.append(node("p","availability","Nessun personaggio selezionato è associato all’invito. Puoi proporre senza prenotare; chiedi all’organizzatore di verificare le associazioni."));
+  const character=field(form,"Personaggio per il posto",selectOptions(members.map(m=>[String(m.id),m.name]),group?"Scegli un personaggio":"Non prenotare un posto"));if(mine&&members.some(m=>String(m.id)===mine.character_id))character.value=mine.character_id;
+  const role=field(form,"Ruolo",selectOptions([['tank','Tank'],['healer','Healer'],['dps','DPS']]));if(mine)role.value=mine.role;
+  if(!group||members.length){const button=node("button","button primary",group?(mine?"Salva e riconferma posto":"Prenota posto"):"Pubblica proposta");button.type="submit";form.append(button);form.addEventListener("submit",event=>{event.preventDefault();if(group&&!character.value){$("#shared-message").textContent="Scegli un personaggio selezionato e associato.";return;}mutateShared(group?'/reserve':'/propose',{slot:slot.slot,...(!group?{dungeon_id:dungeon.value}:{revision:group.revision}),...(character.value?{character_id:character.value,role:role.value}:{})},button)});}
+  content.append(form);
+  if(creator){content.append(node("p","availability","Cambiare dungeon richiede la riconferma di tutti i posti già prenotati."));const change=action("Cambia dungeon e richiedi riconferma",()=>mutateShared('/change-dungeon',{slot:slot.slot,dungeon_id:dungeon.value,revision:group.revision},change));content.append(change);}
+  if(mine){const leave=action("Lascia il gruppo",()=>mutateShared('/leave',{slot:slot.slot},leave));content.append(leave);}
+  if(creator){const cancel=action("Annulla proposta",()=>{const box=sharedDialog("Annullare la proposta?");box.append(node("p",null,"Tutti i posti di questo gruppo saranno liberati."));const confirm=action("Conferma annullamento",()=>mutateShared('/cancel',{slot:slot.slot,revision:group.revision},confirm),true);box.append(confirm);});content.append(cancel);}
+}
+async function startShared(){
+  try{const responses=await Promise.all([fetch('data/dungeons.json',{cache:'no-store'}),fetch('service.json',{cache:'no-store'})]);if(responses.some(r=>!r.ok))throw Error();const [catalog,config]=await Promise.all(responses.map(r=>r.json()));if(catalog.version!==1||!Array.isArray(catalog.dungeons))throw Error();shared.catalog=catalog;if(config.api_url){const url=new URL(config.api_url);if(url.protocol!=="https:"&&!['127.0.0.1','localhost'].includes(url.hostname))throw Error();shared.url=url.href.replace(/\/$/,'');}}
+  catch(_){shared.error="Catalogo o servizio condiviso non disponibile. Ricarica la pagina.";}
+  try{const credential=sessionStorage.getItem(INVITE_KEY);if(credential){shared.me=await api('/me',null,credential);shared.credential=credential;}}catch(_){saveInvite(null);}
+  renderDungeons();renderCalendar();await refreshAgenda();
+}
 function route() {
-  const requested=location.hash.slice(1),known=["home","characters","news","guild","professions"];
+  const requested=location.hash.slice(1),known=["home","characters","news","guild","professions","dungeons","calendar"];
   const view=known.includes(requested)?requested:"home";state.route=view;
   for(const id of known)$("#view-"+id).hidden=id!==view;
   for(const link of document.querySelectorAll('[data-route]')){if(link.dataset.route===view)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");}
   if(view==="home"&&state.data)renderHome();
   if(view==="characters"&&state.data)renderPersonal();
   if(view==="guild"&&state.data)renderGuild();
+  if(view==="dungeons"&&state.data)renderDungeons();
+  if(view==="calendar"&&state.data)renderCalendar();
   $("#content").focus({preventScroll:true});window.scrollTo(0,0);
 }
 function navigate(view) {
@@ -234,10 +350,11 @@ async function start() {
     status.textContent=data.scan?.status==="ok"?"Roster aggiornato. Tutti i dati disponibili sono stati verificati.":data.scan?.status==="partial"?"Roster aggiornato · alcuni dettagli non sono disponibili. Gli ultimi valori validi sono conservati.":data.scan?.message||"Mostriamo gli ultimi dati disponibili.";
     renderHome();renderPersonal();renderGuild();renderProfessions();
     renderFeed($("#guild-feed"),gainEvents(data),data.history?.has_comparison?"Nessun incremento osservato negli ultimi sette giorni.":"Storico insufficiente: la prima osservazione stabilisce il punto di partenza.");
-    route();
+    route();startShared();
   } catch(_){$("#source-status").dataset.status="error";$("#source-status").textContent="Impossibile caricare i dati. Ricarica la pagina tra poco.";}
 }
 if(typeof document!=="undefined") {
+  $("#refresh-agenda").addEventListener("click",refreshAgenda);
   window.addEventListener("hashchange",route);
   window.addEventListener("popstate",route);
   for(const link of document.querySelectorAll('[data-route],.brand a'))link.addEventListener("click",event=>{
@@ -256,4 +373,4 @@ if(typeof document!=="undefined") {
   setInterval(()=>{if(state.data)renderHome();},60000);
   start();
 }
-if(typeof module!=="undefined")module.exports={romeDay,todayChanges,readSelection,saveSelection,personalMembers,personalMain,professionGroups,playerGroups,gainEvents};
+if(typeof module!=="undefined")module.exports={romeDay,todayChanges,readSelection,saveSelection,personalMembers,personalMain,professionGroups,playerGroups,gainEvents,recommendedDungeons};

@@ -4,6 +4,8 @@ Pagina mobile-first, collector Python e workflow GitHub Actions per mostrare liv
 
 ## Configurazione
 
+Per Dungeon, Calendario, inviti, recupero e gestione del servizio On AIR: [guida al servizio condiviso](docs/shared-service.md). Il frontend è consultabile senza login; le operazioni condivise richiedono un invito personale.
+
 Richiede Python 3.11+ e un client Blizzard registrato. Imposta le credenziali solo nell’ambiente locale o nei GitHub Secrets:
 
 ```powershell
@@ -34,13 +36,15 @@ La suite copre: prima scansione, aumento di livello e professione, scansione ide
 
 ## Bacheca e professioni
 
-### Cinque viste
+### Sette viste
 
 - **Home**: principale scelto esplicitamente e incrementi odierni dei soli personaggi selezionati. Nessuna attività viene inventata quando manca lo storico.
 - **I miei personaggi**: selezione multipla, modifica del principale e dettagli di primarie, secondarie ed equipaggiamento. La preferenza v2 mantiene la chiave locale precedente e migra le selezioni v1, inclusi ID numerici.
 - **Novità della gilda**: incrementi osservati dell’intera gilda, dal più recente, con giorni precedenti inclusi nello storico disponibile.
 - **Panoramica gilda**: gruppi condivisi con principale e alt espandibili; tutti gli altri restano in “Personaggi da associare”.
 - **Professioni**: punteggi dell’intera gilda, primi a pari merito e classifiche espandibili.
+- **Dungeon**: catalogo Forever con fonti, consigli per il principale, evidenze automatiche di boss e conferme manuali condivise e correggibili.
+- **Calendario**: agenda condivisa delle prossime quattro settimane in Europe/Rome, con un gruppo da cinque per orario e posti atomici per ruolo.
 
 La navigazione usa hash relativi (ad esempio `/GuildBase/#guild`), supporta tastiera e indietro/avanti e non esegue nuove richieste Blizzard. Il build aggiunge una versione agli URL CSS/JS per ridurre incompatibilità tra file memorizzati nel browser e HTML aggiornato.
 
@@ -80,7 +84,7 @@ Lo stato necessario al confronto vive nell’artifact Actions `guildbase-state`,
 
 Le scansioni parziali con roster utilizzabile vengono pubblicate. Autenticazione fallita, sorgente irraggiungibile o output non valido mantengono online l’ultima versione; stato e diagnostica delle richieste restano nell’artifact. Nessun corpo di risposta, header di autorizzazione o token entra nella diagnostica. Un gruppo concurrency unico serializza raccolta, salvataggio e pubblicazione. Solo il ramo predefinito può eseguire questo flusso.
 
-Il bundle pubblico è verificato con `python scripts/validate_site.py`: contiene soltanto `index.html`, `styles.css`, `app.js` e `data/site.json`. I percorsi relativi funzionano anche sotto `/GuildBase/`. Il JSON non include stato operativo e diagnostica privata. I valori validi conservati mantengono la data originaria.
+Il bundle pubblico è verificato con `python scripts/validate_site.py`: contiene HTML/CSS/JS, favicon, `service.json` e i tre JSON di roster, associazioni e catalogo. I percorsi relativi funzionano anche sotto `/GuildBase/`. Il JSON non include stato operativo e diagnostica privata. I valori validi conservati mantengono la data originaria.
 
 ### Attivazione GitHub Pages
 
@@ -99,6 +103,6 @@ Per modificare frequenza, gilda, locale o retention aggiorna `config.json`; per 
 
 - Senza credenziali Blizzard il sito resta deliberatamente vuoto e dichiara il blocco: non inventa i 13 membri.
 - AOTC non viene interrogato dal collector perché i controlli diretti hanno ricevuto `429` e non è stato possibile verificare un accesso automatizzato consentito.
-- I completamenti dungeon non vengono mostrati finché una fonte autorizzata non li attesta in modo esplicito.
+- Le statistiche dei boss sono evidenze, non certificazioni di un percorso completo. Le conferme manuali sono separate e dichiarate come tali.
 - Il primo evento reale richiede due scansioni valide e omogenee.
 
