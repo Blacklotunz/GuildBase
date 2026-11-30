@@ -4,7 +4,7 @@ Pagina mobile-first, collector Python e workflow GitHub Actions per mostrare liv
 
 ## Configurazione
 
-Per Dungeon, Calendario, inviti, recupero e gestione del servizio On AIR: [guida al servizio condiviso](docs/shared-service.md). Il frontend è consultabile senza login; le operazioni condivise richiedono un invito personale.
+Per Dungeon, Calendario, inviti, recupero e gestione del servizio personale: [guida al servizio condiviso](docs/shared-service.md). Il frontend è consultabile senza login; le operazioni condivise richiedono un invito personale.
 
 Richiede Python 3.11+ e un client Blizzard registrato. Imposta le credenziali solo nell’ambiente locale o nei GitHub Secrets:
 
@@ -95,7 +95,7 @@ Il bundle pubblico è verificato con `python scripts/validate_site.py`: contiene
 
 Le schedulazioni GitHub possono subire ritardi; nei repository pubblici inattivi GitHub può disabilitarle. Controlla gli avvisi Actions. Se nessuna pubblicazione riesce per 30 giorni, rimuovi temporaneamente il sito da Settings → Pages: Pages non applica automaticamente il TTL ai file già pubblicati. La retention degli artifact non elimina il sito online. In caso di richiesta di cancellazione, rimuovi il personaggio dalla raccolta prima di rilanciare, elimina gli artifact di stato e quelli Pages precedenti e ripubblica; se necessario disattiva Pages fino al completamento.
 
-L’eventuale Site ChatGPT nel manifest `.openai/hosting.json` è una precedente anteprima privata, senza aggiornamento pianificato; non viene modificato da questo workflow.
+Il backend personale usa Cloudflare Workers e D1. La procedura di attivazione e trasferimento dei dati è nella [guida al servizio condiviso](docs/shared-service.md).
 
 Per modificare frequenza, gilda, locale o retention aggiorna `config.json`; per cambiare la cadenza aggiorna anche il cron del workflow.
 

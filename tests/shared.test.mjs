@@ -53,3 +53,20 @@ test('credentials are private, recovery rotates access and organizer can correct
 test('local preferences do not grant ownership; CORS and backend failure are explicit',async()=>{
  const s=await setup();try{await s.propose();assert.equal((await s.reserve(1,'dps',{character_id:'0'})).status,409);const no=await handle(new Request('http://api.local/agenda',{headers:{Origin:'https://untrusted.example'}}),s.env,NOW);assert.equal(no.status,403);const unavailable=await handle(new Request('http://api.local/agenda'),{},NOW);assert.equal(unavailable.status,503);}finally{s.env.DB.close()}
 });
+
+test('organizer access requires its private key even with injected platform identity', async () => {
+ const s = await setup();
+ try {
+  const env = {...s.env, TRUST_SITES_AUTH: 'true', ORGANIZER_EMAIL: 'fixture@example.test'};
+  const request = new Request('http://api.local/admin/participants', {
+   headers: {'oai-authenticated-user-id': 'fixture', 'oai-authenticated-user-email': env.ORGANIZER_EMAIL}
+  });
+  assert.equal((await handle(request, env, NOW)).status, 401);
+  assert.equal((await s.call('/admin/participants', 'incorrect-key')).status, 401);
+  assert.equal((await s.call('/admin/participants', s.env.ORGANIZER_KEY)).status, 200);
+  const page = await handle(new Request('http://api.local/organizer'), env, NOW);
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /type="password"/);
+  assert.equal(page.headers.get('Cache-Control'), 'no-store');
+ } finally { s.env.DB.close(); }
+});

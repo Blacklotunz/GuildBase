@@ -33,7 +33,6 @@ async function snapshot(env,now) {
   return {server_time:now.toISOString(),timezone:'Europe/Rome',retention_days:30,slots:agendaSlots(now),groups:groups.map(g=>({...g,participants:reservations.filter(r=>r.slot===g.slot)})),manual_completions:completions};
 }
 async function authorize(request,env,admin=false) {
-  if(admin && env.TRUST_SITES_AUTH==='true' && env.ORGANIZER_EMAIL && request.headers.get('oai-authenticated-user-id') && request.headers.get('oai-authenticated-user-email')===env.ORGANIZER_EMAIL)return {id:'_organizer'};
   const credential=request.headers.get('Authorization')?.replace(/^Bearer /,'');
   if(!credential||credential.length>512)fail(401,'Credenziale di invito richiesta.');
   if(admin){if(!env.ORGANIZER_KEY||env.ORGANIZER_KEY.length<32||await hash(credential)!==await hash(env.ORGANIZER_KEY))fail(401,'Credenziale organizzatore non valida.');return {id:'_organizer'};}
@@ -73,8 +72,7 @@ export async function handle(request,env,now=new Date()) {
     if(!env.DB)fail(503,'Servizio condiviso non configurato.');await cleanup(env,now);
     const path=new URL(request.url).pathname.replace(/\/$/,'')||'/';
     if(request.method==='GET'&&path==='/organizer'){
-      let authenticated=false;try{await authorize(request,env,true);authenticated=true;}catch(_){}
-      return new Response(organizerPage(authenticated),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Frame-Options':'DENY'}});
+      return new Response(organizerPage(),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer'}});
     }
     if(request.method==='GET'&&path==='/agenda')return json(await snapshot(env,now),200,cors);
     if(request.method==='POST'&&path==='/maintenance'){
