@@ -8,14 +8,11 @@ La pubblicazione Pages usa `scripts/deploy_pages.cjs` nello stesso workflow Acti
 
 La dashboard resta su https://mbarisione.github.io/GuildBase/. Il backend usa un Worker Cloudflare e D1 nell’account personale del proprietario. `web/service.json` contiene il nuovo URL pubblico, mai una credenziale. Finché `api_url` è `null`, calendario e conferme condivise sono indisponibili; roster, professioni e catalogo restano consultabili. Il frontend non chiama Blizzard.
 
-## Organizzatore e partecipanti
+## Account e partecipanti
 
-1. Apri `/organizer` sul Worker personale e inserisci la chiave privata organizzatore configurata come secret `ORGANIZER_KEY`. La chiave resta soltanto nella memoria della pagina e viene inviata tramite header Authorization su HTTPS. Ricaricare la pagina o premere **Esci** richiede di inserirla nuovamente.
-2. Crea un partecipante con nickname e solo gli ID dei personaggi confermati. Le preferenze del browser e `players.json` non attribuiscono proprietà. Un personaggio può essere associato a un solo partecipante.
-3. Consegna privatamente il codice generato al partecipante, che usa **Calendario → Collega invito**. Il database conserva soltanto l’hash del codice. Non inserire codici in Git, URL, log o chat.
-4. Lo stesso invito funziona su un secondo dispositivo. Il browser lo conserva in sessionStorage, separato dalle preferenze in localStorage. Perdi l’accesso alla chiusura della sessione o con **Scollega invito**; puoi riutilizzare il codice se ancora valido.
-5. Per prenotare o confermare un completamento, il personaggio deve essere selezionato nel browser e associato all’invito.
-6. L’organizzatore può ruotare il codice, correggere associazioni e liberare prenotazioni. La rotazione revoca il vecchio codice e mantiene identità e prenotazioni. Rimuovere un’associazione elimina le sue prenotazioni e conferme manuali.
+Il percorso corrente ? documentato in [Account Battle.net](battlenet-accounts.md). La dashboard pubblica apre il Worker personale per il login e tutte le operazioni autenticate. Il principale e la selezione si sincronizzano sull'account verificato.
+
+Chi propone per primo uno slot libero sceglie il dungeon. Il limite ? sei proposte per account in una finestra mobile di 14 giorni; le proposte annullate continuano a contare. Non sono previsti organizzatori. Chiavi organizzatore e inviti restano codice di compatibilit? per test/migrazioni esplicite, disattivato in produzione.
 
 ## Consistenza e conservazione
 
@@ -43,20 +40,19 @@ Il collector ordinario legge solo `/achievements/statistics`, verifica l’ID pe
 
 ## Sviluppo e distribuzione personale
 
-Richiede Node 24 per test SQLite e Python 3.11+. Esegui `python -m unittest discover -s tests -v` e `node --test tests/dashboard.test.cjs tests/shared.test.mjs tests/pages.test.cjs` dalla radice.
+Richiede Node 24 per test SQLite e Python 3.11+. Esegui `python -m unittest discover -s tests -v` e `node --test tests/dashboard.test.cjs tests/shared.test.mjs tests/accounts.test.mjs tests/pages.test.cjs` dalla radice.
 
-Il server locale usa `GUILDBASE_ORGANIZER_KEY` (almeno 32 caratteri casuali), `node backend/local-server.mjs` e SQLite in `state/shared/shared.sqlite`, ignorato da Git. Il CLI `backend/admin.mjs` usa `GUILDBASE_API_URL` e la stessa chiave e scrive gli inviti soltanto in `state/private-invites/`.
+Solo per il vecchio percorso di compatibilit?, il server locale usa `GUILDBASE_ORGANIZER_KEY` (almeno 32 caratteri casuali), `node backend/local-server.mjs` e SQLite in `state/shared/shared.sqlite`, ignorato da Git. Il CLI `backend/admin.mjs` usa `GUILDBASE_API_URL` e la stessa chiave e scrive gli inviti soltanto in `state/private-invites/`.
 
 ### Attivazione nell’account personale
 
 1. Crea un account personale su https://dash.cloudflare.com/ con email, recupero e fatturazione personali. Dal checkout locale esegui `npx wrangler@4 login` e `npx wrangler@4 whoami`. Controlla esplicitamente l’account selezionato; in presenza di più account imposta `CLOUDFLARE_ACCOUNT_ID` al tuo ID personale.
 2. Copia `backend/wrangler.example.toml` in `backend/wrangler.toml` (ignorato da Git). Dalla radice esegui `npx wrangler@4 d1 create guildbase`. Riporta l’ID restituito nel campo `database_id` della configurazione. Il UUID tutto zero è un segnaposto.
 3. Prima di inizializzare il database, verifica se esistono dati da trasferire dal servizio precedente. Segui la sezione successiva se ne esistono. Per un database nuovo e vuoto esegui `npx wrangler@4 d1 migrations apply guildbase --remote --config backend/wrangler.toml`.
-4. Genera e conserva in un password manager una chiave casuale di almeno 32 caratteri. Configurala con `npx wrangler@4 secret put ORGANIZER_KEY --config backend/wrangler.toml` usando il prompt interattivo. Non inserirla nel file TOML, nei comandi Git o nel frontend.
-   Su Windows, se non usi un password manager, `scripts/organizer-key.ps1` genera una chiave a 256 bit, salva una copia cifrata DPAPI in `%LOCALAPPDATA%/GuildBase/organizer-key.xml` e la copia negli appunti senza stamparla. Eseguilo in un'altra finestra PowerShell e incolla nel prompt Wrangler. Eseguirlo di nuovo copia la stessa chiave per `/organizer`; `-ClearClipboard` svuota gli appunti. La copia cifrata richiede lo stesso account Windows sullo stesso computer: non è un backup portabile.
-5. Esegui `npx wrangler@4 deploy --config backend/wrangler.toml`. L’entrypoint è direttamente `backend/worker.mjs`; il build opzionale `backend/build.mjs` produce un bundle ESM autonomo.
-6. Verifica `/agenda` e `/organizer` sul workers.dev URL restituito. Prova accesso organizzatore, creazione di un invito e prenotazione da un secondo browser. Una richiesta amministrativa senza chiave deve fallire anche se contiene intestazioni di identità fornite dal client.
-7. Sostituisci `api_url: null` in `web/service.json` con il workers.dev URL verificato. Mantieni `ALLOWED_ORIGINS` impostato a `https://mbarisione.github.io`, senza path. Esegui build e test, poi pubblica tramite il workflow GitHub esistente. Verifica calendario e conferme sul sito pubblico.
+4. Configura il client Battle.net e i secret con i prompt nascosti descritti nella [guida account](battlenet-accounts.md). Mantieni `LEGACY_AUTH_ENABLED=false`, `ORGANIZERS_ENABLED=false` e la quota per account 6/14. Non occorre creare `ORGANIZER_KEY`.
+5. Esegui `npx wrangler@4 deploy --config backend/wrangler.toml`. L'entrypoint ? `backend/worker.mjs`; `backend/build.mjs` produce anche un bundle ESM autonomo.
+6. Verifica `/agenda`, `/app/` e il login reale. Prova preferenze su due sessioni e la propriet? dei personaggi prima delle operazioni autenticate. Il vecchio `/organizer` rimanda all'account; richieste legacy non devono autorizzare scritture.
+7. Imposta `api_url` in `web/service.json` al workers.dev verificato e `auth_mode` a `battlenet`. Mantieni `ALLOWED_ORIGINS=https://mbarisione.github.io`. Pubblica il frontend tramite il workflow GitHub esistente e verifica l'ingresso dal sito pubblico.
 8. Il Worker ha un proprio cron di pulizia. La manutenzione aggiuntiva GitHub è best-effort: un backend indisponibile non blocca la raccolta Blizzard.
 
 ### Trasferimento e dismissione del servizio precedente

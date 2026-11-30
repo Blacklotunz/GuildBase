@@ -106,3 +106,7 @@ Per modificare frequenza, gilda, locale o retention aggiorna `config.json`; per 
 - Le statistiche dei boss sono evidenze, non certificazioni di un percorso completo. Le conferme manuali sono separate e dichiarate come tali.
 - Il primo evento reale richiede due scansioni valide e omogenee.
 
+
+## Accesso Battle.net
+
+[Guida account](docs/battlenet-accounts.md): login sul Worker personale, propriet? Forever EU verificata e principale/preferenze sincronizzati. Nessun organizzatore: chi propone per primo sceglie il dungeon; ogni account pu? pubblicare sei proposte in una finestra mobile di 14 giorni, incluse quelle annullate.

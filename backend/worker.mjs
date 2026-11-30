@@ -1,5 +1,7 @@
 import {agendaSlots} from './calendar.mjs';
 import {organizerPage} from './organizer.mjs';
+import Accounts from './account.mjs';
+import ProposalLimits from './proposals.mjs';
 const DAY=86400000;
 const json=(value,status=200,headers={})=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}});
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status})};
@@ -10,6 +12,7 @@ const token=()=>Array.from(crypto.getRandomValues(new Uint8Array(32))).map(b=>b.
 export async function cleanup(env,now=new Date()) {
   const cutoff=new Date(now-DAY*30).toISOString();
   await env.DB.batch(['DELETE FROM groups WHERE starts_at < ?','DELETE FROM completions WHERE confirmed_at < ?','DELETE FROM commands WHERE created_at < ?','DELETE FROM audit WHERE created_at < ?'].map(sql=>env.DB.prepare(sql).bind(cutoff)));
+  await Accounts.cleanup(env,now);
 }
 async function roster(env) {
   if(env.TEST_ROSTER)return env.TEST_ROSTER;
@@ -30,13 +33,21 @@ async function snapshot(env,now) {
   const groups=(await env.DB.prepare('SELECT slot,starts_at,dungeon_id,creator_id,revision,cancelled,updated_at FROM groups ORDER BY starts_at').all()).results;
   const reservations=(await env.DB.prepare('SELECT r.slot,r.participant_id,p.nickname,r.character_id,s.role,r.seat,r.confirmed_revision FROM reservations r JOIN participants p ON p.id=r.participant_id JOIN seats s ON s.seat=r.seat ORDER BY r.slot,r.seat').all()).results;
   const completions=(await env.DB.prepare('SELECT c.character_id,c.dungeon_id,c.confirmed_at,c.participant_id,p.nickname FROM completions c JOIN participants p ON p.id=c.participant_id').all()).results;
-  return {server_time:now.toISOString(),timezone:'Europe/Rome',retention_days:30,slots:agendaSlots(now),groups:groups.map(g=>({...g,participants:reservations.filter(r=>r.slot===g.slot)})),manual_completions:completions};
+  return {server_time:now.toISOString(),timezone:'Europe/Rome',retention_days:30,slots:agendaSlots(now),groups:groups.map(g=>({...g,participants:reservations.filter(r=>r.slot===g.slot)})),manual_completions:completions,proposal_policy:ProposalLimits.policy(env)};
 }
-async function authorize(request,env,admin=false) {
+async function authorize(request,env,admin=false,now=new Date()) {
+  const account=await Accounts.session(request,env,now);
+  if(account){
+    if(request.headers.get('Origin')&&request.headers.get('Origin')!==new URL(request.url).origin)fail(403,'Apri il tuo account sul dominio personale GuildBase.');
+    if(admin&&!account.organizer)fail(403,'Ruolo organizzatore richiesto.');
+    if(request.method!=='GET')Accounts.csrf(request,account);
+    return account;
+  }
+  if(env.LEGACY_AUTH_ENABLED!=='true')fail(401,'Accedi con Battle.net per continuare.');
   const credential=request.headers.get('Authorization')?.replace(/^Bearer /,'');
   if(!credential||credential.length>512)fail(401,'Credenziale di invito richiesta.');
   if(admin){if(!env.ORGANIZER_KEY||env.ORGANIZER_KEY.length<32||await hash(credential)!==await hash(env.ORGANIZER_KEY))fail(401,'Credenziale organizzatore non valida.');return {id:'_organizer'};}
-  const participant=await env.DB.prepare('SELECT id,nickname FROM participants WHERE token_hash=?').bind(await hash(credential)).first();
+  const participant=await env.DB.prepare('SELECT id,nickname FROM participants WHERE token_hash=? AND NOT EXISTS(SELECT 1 FROM accounts WHERE participant_id=participants.id)').bind(await hash(credential)).first();
   if(!participant)fail(401,'Invito non valido o revocato. Chiedi un nuovo codice all’organizzatore.');return participant;
 }
 async function applyCommand(env,actor,body,path,now,makeStatements) {
@@ -52,7 +63,10 @@ async function applyCommand(env,actor,body,path,now,makeStatements) {
   await makeStatements({add,guard,mutate});
   add(`INSERT INTO commands(participant_id,request_id,body_hash,created_at) SELECT ?,?,?,? WHERE ${once}`,[actor.id,body.request_id,digest,now.toISOString(),actor.id,body.request_id]);
   add('DELETE FROM _checks');
-  try{await env.DB.batch(statements);}catch(_){fail(409,'Il gruppo è cambiato, il posto non è più libero o il personaggio non è associato al tuo invito. Aggiorna e riprova.');}
+  try{await env.DB.batch(statements);}catch(_){
+    if(path==='/propose'){const usage=await ProposalLimits.usage(env,actor.id,now);if(!usage.remaining)fail(429,`Limite raggiunto: ${usage.limit} proposte in ${usage.window_days} giorni. Le proposte annullate restano nel conteggio fino alla scadenza.`);}
+    fail(409,'Il gruppo è cambiato, il posto non è più libero o il personaggio non è associato al tuo account. Aggiorna e riprova.');
+  }
 }
 function reservation({guard,mutate},actor,body,now) {
   if(!text(body.character_id)||!['tank','healer','dps'].includes(body.role)||!Number.isInteger(body.revision))fail(400,'Scegli personaggio, ruolo e revisione del gruppo.');
@@ -65,13 +79,31 @@ function reservation({guard,mutate},actor,body,now) {
 export async function handle(request,env,now=new Date()) {
   const origin=request.headers.get('Origin'),allowed=(env.ALLOWED_ORIGINS||'https://mbarisione.github.io').split(',').map(v=>v.trim());
   const sameOrigin=origin===new URL(request.url).origin;
-  const cors=origin&&(allowed.includes(origin)||sameOrigin)?{'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'GET, POST, OPTIONS'}:{};
+  const cors=origin&&(allowed.includes(origin)||sameOrigin)?{'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'Authorization, Content-Type, X-GuildBase-CSRF','Access-Control-Allow-Methods':'GET, POST, OPTIONS'}:{};
   try{
     if(origin&&!allowed.includes(origin)&&!sameOrigin)fail(403,'Origine non autorizzata.');
     if(request.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
+    const appPath=new URL(request.url).pathname;
+    if(appPath==='/app')return Response.redirect(new URL('/app/',request.url),303);
+    if(appPath.startsWith('/app/')&&request.method==='GET'){
+      const path=appPath.slice(4)||'/';
+      if(['/data/site.json','/data/players.json','/data/dungeons.json'].includes(path)){
+        const source=new URL('https://mbarisione.github.io/GuildBase'+path);
+        const response=await (env.TEST_GAME_FETCH||fetch)(source.href,{headers:{Accept:'application/json'},cf:{cacheTtl:60,cacheEverything:true}});
+        if(!response.ok)return new Response('Published game data unavailable',{status:503,headers:{'Cache-Control':'no-store'}});
+        return new Response(response.body,{headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'}});
+      }
+      if(!['/','/index.html','/app.js','/styles.css','/favicon.svg','/service.json'].includes(path))return new Response('Not found',{status:404});
+      if(!env.ASSETS)return new Response('Account app not configured',{status:503});
+      const url=new URL(request.url);url.pathname=path==='/'?'/index.html':path;
+      const asset=await env.ASSETS.fetch(new Request(url,{method:'GET'}));const headers=new Headers(asset.headers);headers.set('Referrer-Policy','no-referrer');headers.set('X-Frame-Options','DENY');headers.set('X-Content-Type-Options','nosniff');if(path==='/'||path==='/index.html')headers.set('Cache-Control','no-store');
+      return new Response(asset.body,{status:asset.status,headers});
+    }
     if(!env.DB)fail(503,'Servizio condiviso non configurato.');await cleanup(env,now);
+    const accountRoute=await Accounts.route(request,env,now);if(accountRoute)return accountRoute;
     const path=new URL(request.url).pathname.replace(/\/$/,'')||'/';
     if(request.method==='GET'&&path==='/organizer'){
+      if(env.LEGACY_AUTH_ENABLED!=='true')return Response.redirect(new URL('/app/#account',request.url),303);
       return new Response(organizerPage(),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer'}});
     }
     if(request.method==='GET'&&path==='/agenda')return json(await snapshot(env,now),200,cors);
@@ -79,13 +111,18 @@ export async function handle(request,env,now=new Date()) {
       // This endpoint can only perform the same expired-record cleanup as a public GET.
       return json({ok:true},200,cors);
     }
-    const actor=await authorize(request,env,path.startsWith('/admin/'));
+    const actor=await authorize(request,env,path.startsWith('/admin/'),now);
     if(request.method==='GET'&&path==='/admin/participants')return json({participants:(await env.DB.prepare('SELECT id,nickname,created_at FROM participants ORDER BY nickname').all()).results,associations:(await env.DB.prepare('SELECT participant_id,character_id FROM participant_characters').all()).results},200,cors);
     if(request.method==='GET'&&path==='/admin/roster')return json({members:(await roster(env)).members.map(m=>({id:String(m.id),name:m.name}))},200,cors);
-    if(request.method==='GET'&&path==='/me')return json({...actor,character_ids:(await env.DB.prepare('SELECT character_id FROM participant_characters WHERE participant_id=?').bind(actor.id).all()).results.map(r=>r.character_id)},200,cors);
+    if(request.method==='GET'&&path==='/me')return json(actor.account_id?await Accounts.me(env,actor,now):{...actor,character_ids:(await env.DB.prepare('SELECT character_id FROM participant_characters WHERE participant_id=?').bind(actor.id).all()).results.map(r=>r.character_id)},200,cors);
     if(request.method!=='POST')fail(405,'Metodo non supportato.');
     const raw=await request.text();if(raw.length>8192)fail(413,'Richiesta troppo grande.');let body;try{body=JSON.parse(raw);}catch(_){fail(400,'Richiesta non valida.');}
     if(!body||typeof body!=='object'||Array.isArray(body))fail(400,'Richiesta non valida.');
+    if(actor.account_id&&['/admin/participants','/admin/rotate','/admin/characters','/admin/revoke'].includes(path))fail(403,'I profili vengono collegati con identità e proprietà verificate Battle.net.');
+    if(actor.account_id&&['/propose','/change-dungeon'].includes(path)){
+      await Accounts.refreshOwnership(env,actor,now);if(!actor.organizer&&!(await Accounts.owned(env,actor,now)).length)fail(403,'È richiesto almeno un personaggio verificato del roster.');
+    }
+    if(actor.account_id&&body.character_id)await Accounts.assertOwned(env,actor,body.character_id,now);
     if(path==='/admin/participants'){
       if(!text(body.nickname,40)||!Array.isArray(body.character_ids)||body.character_ids.length>30)fail(400,'Nickname o personaggi non validi.');
       const ids=[...new Set(body.character_ids)];for(const id of ids)await validateCharacter(env,id);
@@ -115,6 +152,7 @@ export async function handle(request,env,now=new Date()) {
       const {guard,mutate}=statements;
       if(path==='/propose'){
         const slot=agendaSlots(now).find(s=>s.slot===body.slot);if(!slot)fail(400,'Scegli un orario disponibile nelle prossime quattro settimane.');
+        const quota=ProposalLimits.condition(env,actor.id,now);guard(quota.sql,quota.values);
         guard('NOT EXISTS (SELECT 1 FROM groups WHERE slot=? AND cancelled=0)',[body.slot]);
         mutate(`INSERT INTO groups(slot,starts_at,dungeon_id,creator_id,revision,cancelled,updated_at) SELECT ?,?,?,?,1,0,? WHERE $ONCE ON CONFLICT(slot) DO UPDATE SET dungeon_id=excluded.dungeon_id,creator_id=excluded.creator_id,revision=groups.revision+1,cancelled=0,updated_at=excluded.updated_at`,[body.slot,slot.starts_at,body.dungeon_id,actor.id,now.toISOString()]);
         if(body.character_id){

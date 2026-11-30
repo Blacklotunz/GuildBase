@@ -5,7 +5,7 @@ import {localDB} from '../backend/local-db.mjs';
 import {agendaSlots,romeStart} from '../backend/calendar.mjs';
 const NOW=new Date('2026-11-30T16:00:00Z');
 async function setup(){
- const env={DB:localDB(),ORGANIZER_KEY:'fixture-organizer-key-not-for-production-000',ALLOWED_ORIGINS:'http://127.0.0.1:8080',TEST_ROSTER:{members:Array.from({length:8},(_,i)=>({id:String(i)})).concat({id:'alt0'})},TEST_CATALOG:{dungeons:[{id:'a',party_size:5},{id:'b',party_size:5}]}};
+ const env={DB:localDB(),LEGACY_AUTH_ENABLED:'true',ORGANIZER_KEY:'fixture-organizer-key-not-for-production-000',ALLOWED_ORIGINS:'http://127.0.0.1:8080',TEST_ROSTER:{members:Array.from({length:8},(_,i)=>({id:String(i)})).concat({id:'alt0'})},TEST_CATALOG:{dungeons:[{id:'a',party_size:5},{id:'b',party_size:5}]}};
  async function call(path,credential,body,now=NOW){const response=await handle(new Request('http://api.local'+path,{method:body?'POST':'GET',headers:{'Origin':'http://127.0.0.1:8080',...(credential?{Authorization:'Bearer '+credential}:{}),'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),env,now);return {status:response.status,data:await response.json()};}
  const users=[];for(let i=0;i<8;i++){const r=await call('/admin/participants',env.ORGANIZER_KEY,{nickname:'Fixture '+i,character_ids:i===0?['0','alt0']:[String(i)]});assert.equal(r.status,201);users.push(r.data);}
  const slot=agendaSlots(NOW)[0].slot;
