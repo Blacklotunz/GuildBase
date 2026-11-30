@@ -1,122 +1,68 @@
 <!doctype html>
 <html lang="it">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="#101512">
-    <meta name="description" content="Progressione della gilda Il Magazzino su World of Warcraft: Forever EU PvP.">
-    <title>Il Magazzino — Progressione gilda</title>
-    <link rel="stylesheet" href="styles.css">
-    <script src="app.js" defer></script>
-  </head>
-  <body>
-    <a class="skip-link" href="#roster">Vai al roster</a>
-    <header class="hero">
-      <div class="hero__glow" aria-hidden="true"></div>
-      <div class="wrap hero__content">
-        <div class="eyebrow"><span class="signal"></span> Forever · EU · PvP</div>
-        <div class="hero__title-row">
-          <div>
-            <p class="kicker">Tracker di gilda</p>
-            <h1>Il Magazzino</h1>
-          </div>
-          <div class="crate-mark" aria-hidden="true"><span></span><span></span><span></span></div>
-        </div>
-        <div class="hero__metrics" aria-live="polite">
-          <div><strong id="member-count">—</strong><span>personaggi</span></div>
-          <div><strong id="updated-at">—</strong><span>ultimo aggiornamento</span></div>
-        </div>
-      </div>
-    </header>
-
-    <main class="wrap">
-      <div id="source-status" class="source-status" role="status" hidden></div>
-
-      <nav class="tabs" aria-label="Sezioni della gilda" role="tablist">
-        <button id="tab-dashboard" role="tab" aria-selected="true" aria-controls="panel-dashboard" tabindex="0">Bacheca</button>
-        <button id="tab-professions" role="tab" aria-selected="false" aria-controls="panel-professions" tabindex="-1">Professioni</button>
-      </nav>
-      <div id="panel-dashboard" role="tabpanel" aria-labelledby="tab-dashboard">
-      <section class="section" aria-labelledby="personal-title">
-        <div class="section__heading"><h2 id="personal-title">I miei personaggi</h2></div>
-        <p class="detail-empty">Una preferenza di questo browser: nessun account o verifica di proprietà.</p>
-        <div id="personal-list" class="roster-list"></div>
-        <button id="edit-personal" class="action-button" type="button">Modifica i miei personaggi</button>
-        <form id="personal-picker" hidden>
-          <fieldset><legend>Scegli uno o più personaggi</legend><div id="personal-options"></div></fieldset>
-          <div class="picker-actions"><button class="action-button" type="submit">Salva selezione</button><button id="dismiss-personal" class="action-button" type="button">Non ora</button></div>
-          <p id="selection-status" role="status"></p>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111914">
+  <meta name="description" content="Personaggi, professioni e progressi di Il Magazzino, Forever EU PvP.">
+  <title>Il Magazzino · GuildBase</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Vai al contenuto</a>
+  <header class="site-header">
+    <div class="brand"><img src="favicon.svg" width="42" height="42" alt=""><div><a href="#home">Il Magazzino</a><p>Forever · EU · PvP</p></div></div>
+    <div class="refresh"><strong id="roster-count">— personaggi</strong><span id="refresh-date">Caricamento…</span></div>
+  </header>
+  <div class="app-layout">
+    <nav class="navigation" aria-label="Navigazione principale">
+      <span class="nav-caption">LA TUA GILDA</span>
+      <a href="#home" data-route="home"><span aria-hidden="true">⌂</span>Home</a>
+      <a href="#characters" data-route="characters"><span aria-hidden="true">◇</span>I miei personaggi</a>
+      <a href="#news" data-route="news"><span aria-hidden="true">≋</span>Novità della gilda</a>
+      <a href="#guild" data-route="guild"><span aria-hidden="true">▦</span>Panoramica gilda</a>
+      <a href="#professions" data-route="professions"><span aria-hidden="true">⚒</span>Professioni</a>
+    </nav>
+    <main id="content" tabindex="-1">
+      <p id="source-status" class="source-status" role="status">Caricamento dei dati della gilda…</p>
+      <section id="view-home" class="view" aria-labelledby="home-title">
+        <div class="page-heading"><p class="eyebrow">IL TUO PUNTO DI PARTENZA</p><h1 id="home-title">Bentornato al Magazzino.</h1><p>Il tuo personaggio, i tuoi prossimi progressi.</p></div>
+        <aside id="onboarding" class="onboarding" hidden><div><strong>Quali sono i tuoi personaggi?</strong><p>Sceglili una volta: li ritroverai qui in questo browser.</p></div><div class="actions"><a class="button primary" href="#characters">Scegli i personaggi</a><button id="dismiss-onboarding" type="button" class="button quiet">Non ora</button></div></aside>
+        <div id="home-main"></div>
+        <section class="subsection" aria-labelledby="today-title"><div class="section-heading"><div><p class="eyebrow">I TUOI PERSONAGGI</p><h2 id="today-title">Cos’è cambiato oggi</h2></div><span class="badge">Europe/Rome</span></div><div id="today-feed"></div></section>
+      </section>
+      <section id="view-characters" class="view" aria-labelledby="characters-title" hidden>
+        <div class="page-heading"><p class="eyebrow">IL TUO GRUPPO, IN QUESTO BROWSER</p><h1 id="characters-title">I miei personaggi</h1><p>Scegli i personaggi e indica il tuo principale. Puoi cambiare idea quando vuoi.</p></div>
+        <div id="selected-characters" class="card-grid"></div>
+        <button id="edit-selection" class="button primary" type="button">Modifica selezione</button>
+        <form id="selection-form" class="selection-form" hidden>
+          <fieldset><legend>Seleziona uno o più personaggi</legend><div id="selection-options"></div></fieldset>
+          <label class="main-choice" for="main-choice">Personaggio principale<select id="main-choice" name="main"><option value="">Seleziona prima i personaggi</option></select></label>
+          <p class="muted">Inizialmente suggeriamo quello di livello più alto. La scelta rimane tua.</p>
+          <div class="actions"><button type="submit" class="button primary">Salva selezione</button><button id="cancel-selection" type="button" class="button quiet">Annulla</button></div>
         </form>
+        <p id="preference-status" role="status" class="muted"></p>
+        <p class="privacy-note">Preferenza locale, senza account né verifica di proprietà. Non modifica i gruppi condivisi della gilda.</p>
       </section>
-
-      <section class="section" aria-labelledby="today-title">
-        <h2 id="today-title">Cosa è cambiato oggi</h2>
-        <p class="detail-empty">Incrementi osservati tra scansioni · giorno di Europe/Rome</p>
-        <div id="today-list" class="timeline" aria-live="polite"></div>
+      <section id="view-news" class="view" aria-labelledby="news-title" hidden>
+        <div class="page-heading"><p class="eyebrow">PROGRESSI CONDIVISI</p><h1 id="news-title">Novità della gilda</h1><p>Level-up e incrementi delle professioni osservati negli ultimi sette giorni.</p></div>
+        <div id="guild-feed"></div>
       </section>
-
-      <section class="section news" aria-labelledby="news-title">
-        <div class="section__heading">
-          <div>
-            <p class="kicker">Dall’ultima scansione</p>
-            <h2 id="news-title">Novità della gilda</h2>
-          </div>
-          <span class="range-pill">7 giorni</span>
-        </div>
-        <div id="news-list" class="timeline" aria-live="polite"></div>
+      <section id="view-guild" class="view" aria-labelledby="guild-title" hidden>
+        <div class="page-heading"><p class="eyebrow">PRINCIPALI E ALT</p><h1 id="guild-title">Panoramica gilda</h1><p>Tutti i personaggi del roster, anche quando i dettagli non sono disponibili.</p></div>
+        <label class="search-label" for="guild-search">Cerca personaggio o nickname<input id="guild-search" type="search" placeholder="Nome o nickname" autocomplete="off"></label>
+        <p id="mapping-status" class="muted"></p><div id="player-groups"></div>
       </section>
-
-      <section class="section roster" id="roster" aria-labelledby="roster-title">
-        <div class="section__heading roster__heading">
-          <div>
-            <p class="kicker">Chi sta salendo</p>
-            <h2 id="roster-title">Roster</h2>
-          </div>
-          <label class="search">
-            <span class="sr-only">Cerca personaggio o professione</span>
-            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m21 21-4.3-4.3m2.3-5.2a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z"/></svg>
-            <input id="search" type="search" placeholder="Cerca" autocomplete="off">
-          </label>
-        </div>
-        <div id="level-filters" class="filters" aria-label="Filtra per fascia di livello"></div>
-        <div class="roster-legend" aria-hidden="true"><span>Personaggio</span><span>Liv.</span></div>
-        <div id="roster-list" class="roster-list" aria-live="polite"></div>
+      <section id="view-professions" class="view" aria-labelledby="professions-title" hidden>
+        <div class="page-heading"><p class="eyebrow">IL SAPER FARE DEL MAGAZZINO</p><h1 id="professions-title">Professioni</h1><p>Primarie e secondarie di tutta la gilda. Apri una professione per vedere ogni punteggio.</p></div>
+        <p id="profession-coverage" class="muted"></p><div id="profession-list" class="profession-grid"></div>
       </section>
-      </div>
-      <section id="panel-professions" role="tabpanel" aria-labelledby="tab-professions" hidden class="section">
-        <h2>Professioni</h2>
-        <p id="profession-coverage" class="detail-empty"></p>
-        <div id="profession-list" class="roster-list"></div>
-      </section>
+      <noscript>Per navigare nel tracker attiva JavaScript nel browser.</noscript>
+      <footer>Dati Blizzard Profile API · Progetto indipendente, non affiliato a Blizzard.<br>Gli orari indicano osservazioni tra scansioni, non l’ora esatta dell’attività in gioco.</footer>
     </main>
-
-    <footer class="footer wrap">
-      <p>Dati: Blizzard Profile API. Progetto indipendente, non affiliato né approvato da Blizzard Entertainment.</p>
-      <p>Lo storico operativo viene eliminato entro 30 giorni.</p>
-    </footer>
-
-    <template id="member-template">
-      <article class="member-card">
-        <button class="member-summary" type="button" aria-expanded="false">
-          <span class="class-rune" aria-hidden="true"></span>
-          <span class="member-identity"><strong class="member-name"></strong><span class="member-class"></span></span>
-          <span class="member-professions"></span>
-          <span class="member-level"><small>Liv.</small><strong></strong></span>
-          <svg class="chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></svg>
-        </button>
-        <div class="member-details" hidden>
-          <div class="detail-block secondary-block">
-            <h3>Professioni secondarie</h3>
-            <div class="secondary-list"></div>
-          </div>
-          <div class="detail-block progress-block">
-            <h3>Ultimi 7 giorni</h3>
-            <div class="progress-list"></div>
-          </div>
-          <p class="freshness"></p>
-        </div>
-      </article>
-    </template>
-  </body>
+  </div>
+  <dialog id="character-dialog" aria-labelledby="dialog-title"><form method="dialog" class="dialog-toolbar"><button class="button quiet" autofocus>Chiudi dettagli</button></form><div id="dialog-content"></div></dialog>
+</body>
 </html>
-

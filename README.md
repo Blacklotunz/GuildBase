@@ -34,15 +34,43 @@ La suite copre: prima scansione, aumento di livello e professione, scansione ide
 
 ## Bacheca e professioni
 
+### Cinque viste
+
+- **Home**: principale scelto esplicitamente e incrementi odierni dei soli personaggi selezionati. Nessuna attività viene inventata quando manca lo storico.
+- **I miei personaggi**: selezione multipla, modifica del principale e dettagli di primarie, secondarie ed equipaggiamento. La preferenza v2 mantiene la chiave locale precedente e migra le selezioni v1, inclusi ID numerici.
+- **Novità della gilda**: incrementi osservati dell’intera gilda, dal più recente, con giorni precedenti inclusi nello storico disponibile.
+- **Panoramica gilda**: gruppi condivisi con principale e alt espandibili; tutti gli altri restano in “Personaggi da associare”.
+- **Professioni**: punteggi dell’intera gilda, primi a pari merito e classifiche espandibili.
+
+La navigazione usa hash relativi (ad esempio `/GuildBase/#guild`), supporta tastiera e indietro/avanti e non esegue nuove richieste Blizzard. Il build aggiunge una versione agli URL CSS/JS per ridurre incompatibilità tra file memorizzati nel browser e HTML aggiornato.
+
+### Associazioni condivise
+
+`players.json` è una configurazione condivisa, separata dal localStorage. Inizialmente `players` è vuoto: non sono state dedotte associazioni personali. Aggiungi solo gruppi confermati, usando questo schema (i valori sono segnaposto):
+
+```json
+{
+  "version": 1,
+  "players": [{
+    "id": "identificatore-giocatore",
+    "nickname": "Nickname confermato",
+    "character_ids": ["ID_PRINCIPALE", "ID_ALT"],
+    "main_character_id": "ID_PRINCIPALE"
+  }]
+}
+```
+
+Il build verifica ID giocatore unici, un solo gruppo per personaggio e appartenenza del principale al gruppo. Copia la configurazione in `dist/data/players.json`. Se un personaggio lascia il roster, non viene inventato un sostituto del principale condiviso. Gli ID configurati non cambiano le osservazioni Blizzard.
+
 L’interfaccia resta italiana; il collector richiede i dati di gioco con locale `en_US`. Professioni e classi vengono normalizzate per ID anche per osservazioni storiche localizzate. I vecchi nomi di oggetti non traducibili senza un nuovo recupero sono mostrati con il loro ID originale (`Item #…`); i nuovi cambi mostrano i nomi inglesi recuperati dalla fonte.
 
 “Cosa è cambiato oggi” filtra gli incrementi osservati per il giorno di Europe/Rome, inclusa l’ora legale. Le variazioni confrontano osservazioni valide successive, anche attraverso mezzanotte o errori intermedi. La prima osservazione è una baseline. Le professioni secondarie sono incluse e il confronto avviene per ID, non per nome tradotto. Non vengono inventati orari di gioco.
 
-“I miei personaggi” salva gli ID scelti soltanto nel localStorage del browser. È possibile scegliere più personaggi, modificare o rimandare la selezione. Il personaggio con livello più alto resta in evidenza; gli altri sono espandibili. A parità di livello si ordinano per nome, poi ID. Non è una verifica di proprietà né un collegamento tra account.
+“I miei personaggi” salva gli ID scelti soltanto nel localStorage del browser. È possibile scegliere più personaggi, modificare o rimandare la selezione. Il livello più alto è solo un suggerimento iniziale: puoi scegliere esplicitamente un altro principale. A parità di livello il suggerimento si ordina per nome, poi ID. Non è una verifica di proprietà né un collegamento tra account.
 
 La scheda “Professioni” usa soltanto il JSON già caricato e include tutta la gilda: primarie, secondarie, tutti i primi a pari merito e classifiche per punteggio attuale. Valori sconosciuti e zero restano distinti; le osservazioni conservate o più vecchie di sei ore sono segnalate come non aggiornate. I personaggi senza dati disponibili non sono dichiarati privi di professioni.
 
-Verifica browser facoltativa: installa `playwright-core` in un ambiente di test, rendilo disponibile tramite `NODE_PATH` ed esegui `node tests/browser.cjs`. Usa Microsoft Edge già installato (o `EDGE_EXECUTABLE`) e fixture serviti solo su loopback, senza richieste Blizzard. Controlla selezione/reload, tastiera, schede e layout a 320, 390 e 1280 px.
+Verifica browser: installa `playwright-core` in un ambiente di test, rendilo disponibile tramite `NODE_PATH` ed esegui `node tests/browser.cjs`. Usa Microsoft Edge già installato (o `EDGE_EXECUTABLE`) e il build sotto `/GuildBase/`, con fixture serviti solo su loopback. Controlla onboarding, scelta del principale, modifica/reload, tastiera, cinque viste, dettagli, classifiche, raggruppamenti e layout a 320, 390 e 1440 px. Usa `LIVE_URL=https://mbarisione.github.io/GuildBase/` per ripetere il percorso principale contro la pubblicazione reale; `QA_SCREENSHOT_DIR` sceglie la cartella degli screenshot. Fixture di attività e associazioni rimangono nei test e non vengono pubblicati.
 
 ## Aggiornamento e pubblicazione
 

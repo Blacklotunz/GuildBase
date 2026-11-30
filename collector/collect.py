@@ -411,6 +411,9 @@ def public_projection(
                 "details_eligible": stored.get("details_eligible", stored["level"] >= 10),
                 "primary_professions": [english_profession(p) for p in stored.get("primary_professions", [])],
                 "secondary_professions": [english_profession(p) for p in stored.get("secondary_professions", [])],
+                "equipment": [{"slot": item["slot"], "item_id": item["item_id"],
+                               "name": item["name"] if item.get("name_locale") == "en_US" else f"Item #{item['item_id']}"}
+                              for item in stored.get("equipment", [])],
                 "progress_7d": [
                     event for event in member_events if not event["kind"].startswith("equipment:")
                 ],

@@ -1,6 +1,29 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { romeDay, todayChanges, readSelection, saveSelection, personalMembers, professionGroups } = require('../web/app.js');
+const { personalMain, playerGroups, gainEvents } = require('../web/app.js');
+
+test('explicit main overrides suggestion and legacy numeric IDs migrate', () => {
+  const data={members:[{id:'1',name:'Ada',level:30},{id:'2',name:'Zed',level:10}]};
+  assert.equal(personalMain(data,{ids:['1','2'],mainId:'2'}).id,'2');
+  assert.equal(personalMain(data,{ids:['1','2'],mainId:'missing'}).id,'1');
+  const storage={getItem:()=>JSON.stringify({version:1,ids:[1,'2'],dismissed:true})};
+  assert.deepEqual(readSelection(storage),{ids:['1','2'],dismissed:true});
+});
+
+test('shared mappings are separate, with designated main and unmapped characters', () => {
+  const data={members:[{id:'1',name:'Ada',level:30},{id:'2',name:'Zed',level:10},{id:'3',name:'Other',level:1}]};
+  const result=playerGroups(data,{players:[{id:'p',nickname:'Test',character_ids:['1','2'],main_character_id:'2'}]});
+  assert.equal(result.groups[0].main.id,'2');
+  assert.deepEqual(result.unmapped.map(m=>m.id),['3']);
+  assert.equal(playerGroups(data,{players:[]}).unmapped.length,3);
+});
+
+test('guild feed keeps prior days and removes repeated event IDs', () => {
+  const event={id:'a',kind:'level',before:10,after:11,member_id:'1',observed_at:'2026-11-29T10:00:00Z'};
+  assert.equal(gainEvents({events:[event,{...event}]}).length,1);
+  assert.equal(todayChanges({events:[event]},new Date('2026-11-30T10:00:00Z')).length,0);
+});
 
 test('Rome calendar respects midnight and both DST boundaries', () => {
   assert.equal(romeDay('2026-11-30T23:05:00Z'), '2026-12-01');

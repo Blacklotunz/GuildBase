@@ -103,7 +103,7 @@ class CollectorTests(unittest.TestCase):
     def test_public_file_excludes_raw_equipment_and_scan_history(self):
         public = public_projection(self.first_state(), CONFIG, NOW, "ok", "ok")
         serialized = json.dumps(public)
-        self.assertNotIn('"equipment": [', serialized)
+        self.assertEqual(set(public["members"][0]["equipment"][0]), {"slot", "item_id", "name"})
         self.assertNotIn('"scans"', serialized)
 
     def test_atomic_json_write(self):

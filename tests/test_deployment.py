@@ -14,6 +14,7 @@ from urllib.parse import urljoin
 from collector.collect import prune_state
 from scripts import cloud_run
 from scripts.validate_site import validate
+from scripts.build import validate_players
 import test_collector as fixtures
 from test_collector import FakeClient, CONFIG, NOW, result
 
@@ -21,6 +22,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class DeploymentTests(unittest.TestCase):
+    def test_shared_player_configuration_rejects_ambiguous_assignments(self):
+        player = {"id": "p1", "nickname": "Test", "character_ids": ["101"], "main_character_id": "101"}
+        validate_players({"version": 1, "players": [player]})
+        with self.assertRaises(ValueError):
+            validate_players({"version": 1, "players": [player, {**player, "id": "p2"}]})
+        with self.assertRaises(ValueError):
+            validate_players({"version": 1, "players": [{**player, "main_character_id": "missing"}]})
+
     def test_state_survives_partial_then_outage_and_publication_is_preserved(self):
         factory = fixtures.CollectorTests()
         with tempfile.TemporaryDirectory() as directory:
@@ -60,10 +69,11 @@ class DeploymentTests(unittest.TestCase):
     def test_repository_subpath_bundle_and_upload_allowlist(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for name in ('index.html', 'app.js', 'styles.css'):
+            for name in ('index.html', 'app.js', 'styles.css', 'favicon.svg'):
                 shutil.copy2(ROOT / 'web' / name, root / name)
             (root / 'data').mkdir()
             shutil.copy2(ROOT / 'tests/fixtures/site.json', root / 'data/site.json')
+            shutil.copy2(ROOT / 'players.json', root / 'data/players.json')
             validate(root)
             for path in ('styles.css', 'app.js', 'data/site.json'):
                 self.assertEqual(urljoin('https://example.github.io/GuildBase/', path),
