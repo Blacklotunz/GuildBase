@@ -18,8 +18,10 @@ def main():
         raise SystemExit('Authentication failed; no credentials logged')
     observations = []
     routes = [(None, '/data/wow/journal-instance/index', 'static-forever-eu')]
+    for achievement in (62031, 62032, 62033):
+        routes.append((None, f'/data/wow/achievement/{achievement}', 'static-forever-eu'))
     for slug in ('wazza-gana', 'muriz-zone', 'moon-nez'):
-        for suffix in ('encounters', 'encounters/dungeons', 'achievements', 'statistics'):
+        for suffix in ('encounters', 'encounters/dungeons', 'achievements', 'statistics', 'achievements/statistics'):
             routes.append((slug, f'/profile/wow/character/{slug}/{suffix}', config['namespace']))
     for slug, endpoint, namespace in routes:
         response = client.get(endpoint, namespace, 'en_US')
