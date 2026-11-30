@@ -3,29 +3,51 @@ const {chromium}=require('playwright-core');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const {once}=require('node:events');
 const root=path.resolve(__dirname,'..');
+let fixtureServer,phase='fixture participants';
+const remote=process.env.GUILDBASE_ACCEPTANCE_API_URL;
+if(remote&&(!new URL(remote).hostname.startsWith('guildbase-acceptance.')||!new URL(remote).hostname.endsWith('.workers.dev')))throw Error('Remote writes require the isolated guildbase-acceptance Worker.');
 (async()=>{
  const {handle}=await import('../backend/worker.mjs'),{localDB}=await import('../backend/local-db.mjs');
  const now=new Date(),stamp=now.toISOString(),catalog=JSON.parse(fs.readFileSync(path.join(root,'dungeons.json'))),data=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/site.json')));
  data.last_success_at=stamp;data.members[0].freshness.dungeons=stamp;data.members[0].dungeon_evidence=[{dungeon_id:'hall-of-thanes',kind:'boss_statistic',name:'Durgen Dirgehammer Kills (Hall of Thanes)',count:1,observed_at:stamp}];data.members[1].freshness.dungeons=stamp;
- const env={DB:localDB(),ORGANIZER_KEY:'fixture-only-organizer-not-a-real-secret',TEST_ROSTER:data,TEST_CATALOG:catalog};let failBackend=false,base;
+ const env={DB:localDB(),ORGANIZER_KEY:remote?process.env.GUILDBASE_ACCEPTANCE_KEY:'fixture-only-organizer-not-a-real-secret',TEST_ROSTER:data,TEST_CATALOG:catalog};let failBackend=false,base;
  const server=http.createServer(async(req,res)=>{try{
-  const url=new URL(req.url,base);if(url.pathname.startsWith('/api/')){
+  const url=new URL(req.url,base);if(url.pathname.startsWith('/api/')||url.pathname==='/organizer'||url.pathname.startsWith('/admin/')){
    if(failBackend){res.writeHead(503,{'Content-Type':'application/json'});res.end('{"error":"Servizio di prova non disponibile."}');return;}
    const chunks=[];for await(const chunk of req)chunks.push(chunk);
-   const response=await handle(new Request(base+url.pathname.slice(4),{method:req.method,headers:req.headers,...(!['GET','HEAD'].includes(req.method)?{body:Buffer.concat(chunks)}:{})}),env);
-   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));return;
+   const apiPath=url.pathname.startsWith('/api/')?url.pathname.slice(4):url.pathname;
+   const response=remote?await fetch(remote+apiPath,{method:req.method,headers:{'Content-Type':'application/json','User-Agent':'Mozilla/5.0 GuildBase isolated acceptance',...(req.headers.authorization?{Authorization:req.headers.authorization}:{})},...(!['GET','HEAD'].includes(req.method)?{body:Buffer.concat(chunks)}:{})}):await handle(new Request(base+apiPath,{method:req.method,headers:req.headers,...(!['GET','HEAD'].includes(req.method)?{body:Buffer.concat(chunks)}:{})}),env);
+   const headers=new Headers(response.headers);if(remote){headers.delete('content-encoding');headers.delete('content-length');headers.delete('transfer-encoding');}
+   res.writeHead(response.status,Object.fromEntries(headers));res.end(Buffer.from(await response.arrayBuffer()));return;
   }
-  const known={'/GuildBase/data/site.json':data,'/GuildBase/data/players.json':{version:1,players:[]},'/GuildBase/data/dungeons.json':catalog,'/GuildBase/service.json':{api_url:base+'/api'}};
+  const known={'/GuildBase/data/site.json':data,'/GuildBase/data/players.json':{version:1,players:[]},'/GuildBase/data/dungeons.json':catalog,'/GuildBase/service.json':{api_url:remote||base+'/api'}};
   if(known[url.pathname]){res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(known[url.pathname]));return;}
   const file={'/GuildBase/':'index.html','/GuildBase/app.js':'app.js','/GuildBase/styles.css':'styles.css','/GuildBase/favicon.svg':'favicon.svg'}[url.pathname];
   if(!file){res.writeHead(404);res.end();return;}res.writeHead(200,{'Content-Type':file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':file.endsWith('.svg')?'image/svg+xml':'text/html'});res.end(fs.readFileSync(path.join(root,'dist',file)));
  }catch(error){res.writeHead(500);res.end();console.error(error.message);}});
- server.listen(0,'127.0.0.1');await once(server,'listening');base=`http://127.0.0.1:${server.address().port}`;env.ALLOWED_ORIGINS=base;
+ fixtureServer=server;server.listen(remote?8082:0,'127.0.0.1');await once(server,'listening');base=`http://127.0.0.1:${server.address().port}`;env.ALLOWED_ORIGINS=base;
  async function admin(body){const r=await fetch(base+'/api/admin/participants',{method:'POST',headers:{Authorization:'Bearer '+env.ORGANIZER_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});assert.equal(r.status,201);return r.json();}
  const a=await admin({nickname:'Partecipante A',character_ids:['1','3']}),b=await admin({nickname:'Partecipante B',character_ids:['2']});
  const browser=await chromium.launch({executablePath:'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true});
+ const browserOptions=remote?{userAgent:`Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${browser.version()} Safari/537.36 Edg/${browser.version()}`}:{};
  try{
-  const contexts=await Promise.all([390,1440,390].map(width=>browser.newContext({viewport:{width,height:900}})));
+  phase='organizer page';const organizerContext=await browser.newContext(browserOptions),organizer=await organizerContext.newPage();organizer.setDefaultTimeout(remote?30000:10000);
+  if(remote)organizer.on('response',response=>{if(response.status()>=400)console.log('Acceptance HTTP '+response.status()+' '+new URL(response.url()).pathname)});
+  await organizer.goto((remote||base)+'/organizer');assert.equal(await organizer.locator('#management').isVisible(),false);
+  async function login(key){await organizer.getByLabel('Chiave privata organizzatore').fill(key);await organizer.getByRole('button',{name:'Accedi',exact:true}).click();}
+  phase='organizer incorrect key';await login('incorrect-fixture-key');await organizer.getByRole('status').filter({hasText:'non valida'}).waitFor();assert.equal(await organizer.locator('#management').isVisible(),false);
+  phase='organizer correct key';
+  await login(env.ORGANIZER_KEY);await organizer.locator('#management').waitFor();assert.equal(await organizer.locator('#organizer-key').inputValue(),'');
+  assert.equal(await organizer.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}).includes('fixture-only-organizer')),false);
+  await organizer.reload();assert.equal(await organizer.locator('#management').isVisible(),false);await login(env.ORGANIZER_KEY);await organizer.locator('#management').waitFor();
+  await organizer.getByLabel('Nickname pubblico').fill('Organizzatore QA temporaneo');await organizer.locator('#characters input[value="4"]').check();await organizer.getByRole('button',{name:'Crea invito',exact:true}).click();await organizer.locator('#private').waitFor();
+  const originalInvite=await organizer.locator('#credential').inputValue();let identity=await (await fetch(base+'/api/me',{headers:{Authorization:'Bearer '+originalInvite}})).json();assert.deepEqual(identity.character_ids,['4']);const id=identity.id;
+  await organizer.locator('#participant').selectOption(id);await organizer.getByRole('button',{name:'Recupera accesso: genera un nuovo invito',exact:true}).click();await organizer.waitForFunction(old=>document.querySelector('#credential').value&&document.querySelector('#credential').value!==old,originalInvite);
+  const recovered=await organizer.locator('#credential').inputValue();assert.equal((await fetch(base+'/api/me',{headers:{Authorization:'Bearer '+originalInvite}})).status,401);assert.equal((await fetch(base+'/api/me',{headers:{Authorization:'Bearer '+recovered}})).status,200);
+  await organizer.locator('#association-ids').fill('');await organizer.getByRole('button',{name:'Aggiorna associazioni',exact:true}).click();await organizer.waitForFunction(()=>document.querySelector('#status').textContent==='Operazione completata.');identity=await (await fetch(base+'/api/me',{headers:{Authorization:'Bearer '+recovered}})).json();assert.deepEqual(identity.character_ids,[]);
+  organizer.once('dialog',dialog=>dialog.accept());await organizer.getByRole('button',{name:'Revoca partecipante',exact:true}).click();await organizer.waitForFunction(()=>document.querySelector('#status').textContent==='Operazione completata.');assert.equal((await fetch(base+'/api/me',{headers:{Authorization:'Bearer '+recovered}})).status,401);
+  await organizer.getByRole('button',{name:'Esci',exact:true}).click();assert.equal(await organizer.locator('#management').isVisible(),false);assert.equal(await organizer.locator('#credential').inputValue(),'');await organizer.reload();assert.equal(await organizer.locator('#management').isVisible(),false);await organizerContext.close();console.log('PASS organizer browser: correct/incorrect key, memory-only login, reload/logout, participant creation/association/recovery/revocation');
+  phase='participant browser journeys';const contexts=await Promise.all([390,1440,390].map(width=>browser.newContext({...browserOptions,viewport:{width,height:900}})));
   const pages=await Promise.all(contexts.map(c=>c.newPage())),errors=[];
   for(let i=0;i<3;i++){const ids=i===1?['2']:['1','3'];await contexts[i].addInitScript(ids=>localStorage.setItem('guildbase.characters.v1',JSON.stringify({version:2,ids,mainId:ids[0],dismissed:true})),ids);pages[i].on('pageerror',e=>errors.push(e.message));await pages[i].goto(base+'/GuildBase/#calendar',{waitUntil:'networkidle'});}
   const [p,q,r]=pages;for(const page of pages)page.setDefaultTimeout(10000);
@@ -63,8 +85,9 @@ const root=path.resolve(__dirname,'..');
   for(const page of [p,q]){await page.keyboard.press('Escape');await refresh(page);}
   console.log('PASS competing proposals submitted concurrently from two independent browsers');
   const shot=process.env.QA_SCREENSHOT_DIR;for(const page of [p,q]){assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.locator('#content').focus();if(shot)await page.screenshot({path:path.join(shot,`guildbase-calendar-${page===p?'mobile':'desktop'}.png`),fullPage:true});await page.getByRole('link',{name:'Dungeon',exact:true}).click();await page.locator('#content').focus();if(shot)await page.screenshot({path:path.join(shot,`guildbase-dungeons-${page===p?'mobile':'desktop'}.png`),fullPage:true});}
+  if(remote)await p.route(remote+'/agenda',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Servizio di prova non disponibile.'})}));
   failBackend=true;await p.getByRole('link',{name:'Calendario',exact:true}).click();await refresh(p);assert.match(await p.locator('#agenda-status').innerText(),/non disponibile/);assert.match(await p.locator('#agenda-list').innerText(),/ultima agenda ricevuta/);
   assert.deepEqual(errors,[]);await Promise.all(contexts.map(c=>c.close()));
   console.log('PASS shared browser: three independent sessions/two identities; invite/reload, optional join, alt/role change without duplicate, shared visibility, dungeon reconfirmation, manual evidence/correction, leave/cancel, keyboard/mobile/desktop, backend outage.');
  }finally{await browser.close();server.close();env.DB.close();}
-})().catch(error=>{console.error(error);process.exitCode=1});
+})().catch(error=>{console.error('Shared browser acceptance failed at '+phase+': '+error.name+(typeof error.actual==='number'?` (actual ${error.actual}, expected ${error.expected})`:'')+'; credential-bearing details suppressed');fixtureServer?.closeAllConnections();fixtureServer?.close();process.exitCode=1});
