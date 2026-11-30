@@ -5,6 +5,7 @@ export function organizerPage() {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Organizzatore · GuildBase</title>
 <style>
+[hidden]{display:none!important}
 body{font:16px system-ui;background:#101612;color:#f2f5ed;max-width:720px;margin:32px auto;padding:20px}
 input,select,button,textarea{font:inherit;box-sizing:border-box;padding:12px;width:100%;margin:8px 0}
 button{cursor:pointer}label{display:block}fieldset{margin:24px 0}
@@ -33,6 +34,7 @@ button{cursor:pointer}label{display:block}fieldset{margin:24px 0}
     <p>Il nuovo codice revoca il precedente su tutti i dispositivi e mantiene prenotazioni e identità.</p>
     <label>ID personaggi associati, separati da virgola<input id="association-ids"></label>
     <button id="associate">Aggiorna associazioni</button>
+    <button id="revoke">Revoca partecipante</button>
     <p>Rimuovere un’associazione elimina le sue prenotazioni e conferme manuali.</p>
   </fieldset>
   <fieldset><legend>Correggi una prenotazione futura</legend>
@@ -46,8 +48,10 @@ button{cursor:pointer}label{display:block}fieldset{margin:24px 0}
 const $ = selector => document.querySelector(selector);
 let organizerKey = '';
 let associations = [];
+let sessionEpoch = 0;
 
 function logout() {
+  sessionEpoch++;
   organizerKey = '';
   associations = [];
   $('#organizer-key').value = '';
@@ -63,6 +67,7 @@ function logout() {
 }
 
 async function call(path, body) {
+  const epoch = sessionEpoch;
   const response = await fetch(path, {
     method: body ? 'POST' : 'GET',
     credentials: 'omit',
@@ -71,6 +76,7 @@ async function call(path, body) {
     ...(body ? {body: JSON.stringify(body)} : {})
   });
   const data = await response.json();
+  if (epoch !== sessionEpoch) throw Error('Sessione terminata. Accedi nuovamente.');
   if (!response.ok) {
     if (response.status === 401) logout();
     throw Error(data.error || 'Operazione non riuscita');
@@ -164,6 +170,12 @@ $('#associate').onclick = () => action('/admin/characters', {
   participant_id: $('#participant').value,
   character_ids: $('#association-ids').value.split(',').map(value => value.trim()).filter(Boolean)
 });
+$('#revoke').onclick = () => {
+  const id = $('#participant').value;
+  if (id && confirm('Revocare il partecipante selezionato? I suoi inviti, gruppi, posti e conferme saranno rimossi.')) {
+    action('/admin/revoke', {participant_id: id});
+  }
+};
 $('#release').onclick = () => action('/admin/correct', {
   slot: $('#slot').value,
   participant_id: $('#participant').value,
