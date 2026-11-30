@@ -39,6 +39,7 @@ jobs:
           python -m unittest discover -s tests -v
           node --test tests/dashboard.test.cjs
           node --test tests/shared.test.mjs
+          node --test tests/pages.test.cjs
 
       - name: Elimina dati condivisi scaduti
         run: python scripts/shared_maintenance.py
@@ -109,7 +110,10 @@ jobs:
       - name: Pubblica su GitHub Pages
         id: deployment
         if: steps.collect.outputs.publish == 'true'
-        uses: actions/deploy-pages@v4
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await require('./scripts/deploy_pages.cjs')({github,context,core});
 
       - name: Segnala mancata pubblicazione
         if: steps.collect.outputs.publish == 'false'

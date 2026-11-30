@@ -1,5 +1,7 @@
 # Dungeon e calendario condivisi
 
+La pubblicazione Pages usa `scripts/deploy_pages.cjs` nello stesso workflow Actions: cerca l’artifact della sola esecuzione corrente via REST e pubblica tramite API Pages con OIDC, quindi attende l’esito. Questo evita il problema riprodotto due volte con la ricerca interna ArtifactService di deploy-pages@v4. Non vengono stampati payload con token; artifact mancante, duplicato, scaduto o deployment fallito non viene dichiarato riuscito.
+
 La dashboard resta su https://mbarisione.github.io/GuildBase/. Il servizio separato è https://guildbase-shared-api.onair-9044.chatgpt.site, nel workspace On AIR scelto dall’utente: Worker ESM e D1 gestiti da Sites. `web/service.json` contiene solo l’URL pubblico, mai una credenziale. Il frontend non chiama Blizzard.
 
 ## Organizzatore e partecipanti

@@ -1,4 +1,4 @@
-/* The UI reads published JSON only. Character ownership is a browser preference. */
+/* Published game data; local preferences and authenticated shared writes stay separate. */
 const SELECTION_KEY = "guildbase.characters.v1";
 const ENGLISH_PROFESSIONS = {129:"First Aid",164:"Blacksmithing",165:"Leatherworking",171:"Alchemy",182:"Herbalism",185:"Cooking",186:"Mining",197:"Tailoring",202:"Engineering",333:"Enchanting",356:"Fishing",393:"Skinning"};
 const LEGACY_NAMES={"Primo Soccorso":129,Forgiatura:164,Conciatura:165,Alchimia:171,Erbalismo:182,Cucina:185,Estrazione:186,Sartoria:197,Ingegneria:202,Incantamento:333,Pesca:356,Scuoiatura:393};
