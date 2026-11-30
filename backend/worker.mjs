@@ -33,7 +33,9 @@ async function snapshot(env,now) {
   const groups=(await env.DB.prepare('SELECT slot,starts_at,dungeon_id,creator_id,revision,cancelled,updated_at FROM groups ORDER BY starts_at').all()).results;
   const reservations=(await env.DB.prepare('SELECT r.slot,r.participant_id,p.nickname,r.character_id,s.role,r.seat,r.confirmed_revision FROM reservations r JOIN participants p ON p.id=r.participant_id JOIN seats s ON s.seat=r.seat ORDER BY r.slot,r.seat').all()).results;
   const completions=(await env.DB.prepare('SELECT c.character_id,c.dungeon_id,c.confirmed_at,c.participant_id,p.nickname FROM completions c JOIN participants p ON p.id=c.participant_id').all()).results;
-  return {server_time:now.toISOString(),timezone:'Europe/Rome',retention_days:30,slots:agendaSlots(now),groups:groups.map(g=>({...g,participants:reservations.filter(r=>r.slot===g.slot)})),manual_completions:completions,proposal_policy:ProposalLimits.policy(env)};
+  // Only public roster IDs to suppress in presentation; no account IDs or associations leave D1.
+  const hidden=(await env.DB.prepare('SELECT c.character_id FROM participant_characters c JOIN accounts a ON a.participant_id=c.participant_id JOIN account_preferences p ON p.account_id=a.id WHERE a.disabled_at IS NULL AND p.main_id IS NOT NULL AND p.main_id<>c.character_id AND EXISTS (SELECT 1 FROM participant_characters selected WHERE selected.participant_id=a.participant_id AND selected.character_id=p.main_id)').all()).results.map(r=>r.character_id);
+  return {hidden_character_ids:hidden,server_time:now.toISOString(),timezone:'Europe/Rome',retention_days:30,slots:agendaSlots(now),groups:groups.map(g=>({...g,participants:reservations.filter(r=>r.slot===g.slot)})),manual_completions:completions,proposal_policy:ProposalLimits.policy(env)};
 }
 async function authorize(request,env,admin=false,now=new Date()) {
   const account=await Accounts.session(request,env,now);
@@ -93,7 +95,7 @@ export async function handle(request,env,now=new Date()) {
         if(!response.ok)return new Response('Published game data unavailable',{status:503,headers:{'Cache-Control':'no-store'}});
         return new Response(response.body,{headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'}});
       }
-      if(!['/','/index.html','/app.js','/styles.css','/favicon.svg','/service.json'].includes(path))return new Response('Not found',{status:404});
+      if(!['/','/index.html','/app.js','/styles.css','/favicon.svg','/service.json','/logo-light.svg','/logo-dark.svg','/icon-180.png','/icon-192.png','/icon-512.png','/manifest.webmanifest'].includes(path))return new Response('Not found',{status:404});
       if(!env.ASSETS)return new Response('Account app not configured',{status:503});
       const url=new URL(request.url);url.pathname=path==='/'?'/index.html':path;
       const asset=await env.ASSETS.fetch(new Request(url,{method:'GET'}));const headers=new Headers(asset.headers);headers.set('Referrer-Policy','no-referrer');headers.set('X-Frame-Options','DENY');headers.set('X-Content-Type-Options','nosniff');if(path==='/'||path==='/index.html')headers.set('Cache-Control','no-store');

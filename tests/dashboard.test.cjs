@@ -81,3 +81,5 @@ test('profession rankings include secondary skills, ties, localized names, unkno
   assert.equal(groups.find(g=>g.id==='185').maximum,0);
   assert.equal(groups.find(g=>g.id==='185').name,'Cooking');
 });
+
+test('display filtering preserves source roster, history and unknown IDs',()=>{const {displayedData}=require('../web/app.js');const data={members:[{id:1},{id:2}],events:[{member_id:2}]};assert.deepEqual(displayedData(data,['2','999']).members,[{id:1}]);assert.equal(data.members.length,2);assert.equal(displayedData(data,['2']).events,data.events);});

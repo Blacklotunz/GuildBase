@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 def validate(root=Path('dist')):
-    allowed = {'index.html', 'app.js', 'styles.css', 'favicon.svg', 'service.json', 'data/site.json', 'data/players.json', 'data/dungeons.json'}
+    allowed = {'index.html', 'app.js', 'styles.css', 'favicon.svg', 'service.json', 'data/site.json', 'data/players.json', 'data/dungeons.json', 'logo-light.svg', 'logo-dark.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest'}
     actual = {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}
     if actual != allowed:
         raise ValueError('Unexpected or missing public files')

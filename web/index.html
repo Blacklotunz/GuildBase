@@ -5,22 +5,26 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111914">
   <meta name="description" content="Personaggi, professioni e progressi di Il Magazzino, Forever EU PvP.">
-  <title>Il Magazzino · GuildBase</title>
-  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <title>MAGAZ</title>
+  <link rel="icon" href="icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <meta name="apple-mobile-web-app-title" content="MAGAZ">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="styles.css">
   <script src="app.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#content">Vai al contenuto</a>
   <header class="site-header">
-    <div class="brand"><img src="favicon.svg" width="42" height="42" alt=""><div><a href="#home">Il Magazzino</a><p>Forever · EU · PvP</p></div></div>
-    <div class="refresh"><strong id="roster-count">— personaggi</strong><span id="refresh-date">Caricamento…</span><a id="bnet-entry" class="button quiet" href="#account">Accedi con Battle.net</a></div>
+    <div class="brand"><img class="magaz-logo logo-light" src="logo-light.svg" width="76" height="96" alt="MAGAZ"><img class="magaz-logo logo-dark" src="logo-dark.svg" width="76" height="96" alt="MAGAZ"><div><a href="#home">MAGAZ</a><p>Forever · EU · PvP</p></div></div>
+    <div class="refresh"><button id="theme-toggle" class="button quiet" type="button" aria-label="Cambia tema">Tema</button><strong id="roster-count">— personaggi</strong><span id="refresh-date">Caricamento…</span><a id="bnet-entry" class="button quiet" href="#account">Accedi con Battle.net</a></div>
   </header>
   <div class="app-layout">
     <nav class="navigation" aria-label="Navigazione principale">
       <span class="nav-caption">LA TUA GILDA</span>
       <a href="#home" data-route="home"><span aria-hidden="true">⌂</span>Home</a>
-      <a href="#characters" data-route="characters"><span aria-hidden="true">◇</span>I miei personaggi</a>
+      <a href="#characters" data-route="characters"><span aria-hidden="true">◇</span>Il mio personaggio</a>
       <a href="#news" data-route="news"><span aria-hidden="true">≋</span>Novità della gilda</a>
       <a href="#guild" data-route="guild"><span aria-hidden="true">▦</span>Panoramica gilda</a>
       <a href="#professions" data-route="professions"><span aria-hidden="true">⚒</span>Professioni</a>
@@ -31,17 +35,17 @@
       <p id="source-status" class="source-status" role="status">Caricamento dei dati della gilda…</p>
       <section id="view-home" class="view" aria-labelledby="home-title">
         <div class="page-heading"><p class="eyebrow">IL TUO PUNTO DI PARTENZA</p><h1 id="home-title">Bentornato al Magazzino.</h1><p>Il tuo personaggio, i tuoi prossimi progressi.</p></div>
-        <aside id="onboarding" class="onboarding" hidden><div><strong>Quali sono i tuoi personaggi?</strong><p>Sceglili una volta: li ritroverai qui in questo browser.</p></div><div class="actions"><a class="button primary" href="#characters">Scegli i personaggi</a><button id="dismiss-onboarding" type="button" class="button quiet">Non ora</button></div></aside>
+        <aside id="onboarding" class="onboarding" hidden><div><strong>Quale personaggio vuoi vedere?</strong><p>Sceglili una volta: li ritroverai qui in questo browser.</p></div><div class="actions"><a class="button primary" href="#characters">Cambia personaggio</a><button id="dismiss-onboarding" type="button" class="button quiet">Non ora</button></div></aside>
         <div id="home-main"></div>
-        <section class="subsection" aria-labelledby="today-title"><div class="section-heading"><div><p class="eyebrow">I TUOI PERSONAGGI</p><h2 id="today-title">Cos’è cambiato oggi</h2></div><span class="badge">Europe/Rome</span></div><div id="today-feed"></div></section>
+        <section class="subsection" aria-labelledby="today-title"><div class="section-heading"><div><p class="eyebrow">IL TUO PERSONAGGIO</p><h2 id="today-title">Cos’è cambiato oggi</h2></div><span class="badge">Europe/Rome</span></div><div id="today-feed"></div></section>
       </section>
       <section id="view-characters" class="view" aria-labelledby="characters-title" hidden>
-        <div class="page-heading"><p class="eyebrow">IL TUO GRUPPO, IN QUESTO BROWSER</p><h1 id="characters-title">I miei personaggi</h1><p>Scegli i personaggi e indica il tuo principale. Puoi cambiare idea quando vuoi.</p></div>
+        <div class="page-heading"><p class="eyebrow">IL TUO GRUPPO, IN QUESTO BROWSER</p><h1 id="characters-title">Il mio personaggio</h1><p>Quale personaggio vuoi vedere? Gli altri restano disponibili nel selettore.</p></div>
         <div id="selected-characters" class="card-grid"></div>
         <button id="edit-selection" class="button primary" type="button">Modifica selezione</button>
         <form id="selection-form" class="selection-form" hidden>
           <fieldset><legend>Seleziona uno o più personaggi</legend><div id="selection-options"></div></fieldset>
-          <label class="main-choice" for="main-choice">Personaggio principale<select id="main-choice" name="main"><option value="">Seleziona prima i personaggi</option></select></label>
+          <label class="main-choice" for="main-choice">Personaggio visualizzato<select id="main-choice" name="main"><option value="">Seleziona prima i personaggi</option></select></label>
           <p class="muted">Inizialmente suggeriamo quello di livello più alto. La scelta rimane tua.</p>
           <div class="actions"><button type="submit" class="button primary">Salva selezione</button><button id="cancel-selection" type="button" class="button quiet">Annulla</button></div>
         </form>
@@ -53,7 +57,7 @@
         <div id="guild-feed"></div>
       </section>
       <section id="view-guild" class="view" aria-labelledby="guild-title" hidden>
-        <div class="page-heading"><p class="eyebrow">PRINCIPALI E ALT</p><h1 id="guild-title">Panoramica gilda</h1><p>Tutti i personaggi del roster, anche quando i dettagli non sono disponibili.</p></div>
+        <div class="page-heading"><p class="eyebrow">PERSONAGGI VISUALIZZATI</p><h1 id="guild-title">Panoramica gilda</h1><p>Un personaggio per account; nessun record o progresso viene eliminato.</p></div>
         <label class="search-label" for="guild-search">Cerca personaggio o nickname<input id="guild-search" type="search" placeholder="Nome o nickname" autocomplete="off"></label>
         <p id="mapping-status" class="muted"></p><div id="player-groups"></div>
       </section>
@@ -62,7 +66,7 @@
         <p id="profession-coverage" class="muted"></p><div id="profession-list" class="profession-grid"></div>
       </section>
       <section id="view-dungeons" class="view" aria-labelledby="dungeons-title" hidden>
-        <div class="page-heading"><p class="eyebrow">ESPLORA FOREVER</p><h1 id="dungeons-title">Dungeon</h1><p>Consigli per il tuo principale, evidenze dei boss e conferme della gilda.</p></div>
+        <div class="page-heading"><p class="eyebrow">ESPLORA FOREVER</p><h1 id="dungeons-title">Dungeon</h1><p>Consigli per il personaggio visualizzato, evidenze dei boss e conferme della gilda.</p></div>
         <div id="dungeon-recommendation"></div><div id="dungeon-list" class="dungeon-grid"></div>
         <details class="catalog-notes"><summary>Fonti e copertura del catalogo</summary><div id="catalog-sources"></div></details>
       </section>
@@ -74,7 +78,7 @@
       </section>
       <section id="view-account" class="view" aria-labelledby="account-title" hidden>
         <div class="page-heading"><p class="eyebrow">IL TUO ACCESSO PERSONALE</p><h1 id="account-title">Account Battle.net</h1><p>Personaggi verificati e preferenze sincronizzate sui tuoi dispositivi.</p></div>
-        <div id="account-content"></div><p id="account-message" role="status" aria-live="polite"></p>
+        <img class="login-logo logo-light" src="logo-light.svg" width="130" height="164" alt="MAGAZ"><img class="login-logo logo-dark" src="logo-dark.svg" width="130" height="164" alt="MAGAZ"><div id="account-content"></div><p id="account-message" role="status" aria-live="polite"></p>
       </section>
       <noscript>Per navigare nel tracker attiva JavaScript nel browser.</noscript>
       <footer>Dati Blizzard Profile API · Progetto indipendente, non affiliato a Blizzard.<br>Gli orari indicano osservazioni tra scansioni, non l’ora esatta dell’attività in gioco.</footer>
