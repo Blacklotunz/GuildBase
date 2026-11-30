@@ -1,0 +1,35 @@
+"""One-off authenticated discovery; raw API evidence expires with its one-day artifact."""
+import os
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from collector.collect import BlizzardClient, read_json, write_json, utc_now, iso
+
+
+def main():
+    config = read_json(Path('config.json'), {})
+    values = [os.environ.get(key) for key in ('BLIZZARD_CLIENT_ID', 'BLIZZARD_CLIENT_SECRET')]
+    if not all(values):
+        raise SystemExit('Required credentials are unavailable')
+    client = BlizzardClient(*values, 'eu', 20)
+    try:
+        client.authenticate()
+    except Exception:
+        raise SystemExit('Authentication failed; no credentials logged')
+    observations = []
+    routes = [(None, '/data/wow/journal-instance/index', 'static-forever-eu')]
+    for slug in ('wazza-gana', 'muriz-zone', 'moon-nez'):
+        for suffix in ('encounters', 'encounters/dungeons', 'achievements', 'statistics'):
+            routes.append((slug, f'/profile/wow/character/{slug}/{suffix}', config['namespace']))
+    for slug, endpoint, namespace in routes:
+        response = client.get(endpoint, namespace, 'en_US')
+        observations.append({'slug': slug, 'endpoint': endpoint, 'namespace': namespace,
+            'http_status': response.status, 'ok': response.ok,
+            'checked_at': iso(utc_now()), 'source_updated_at': response.headers.get('last-modified'),
+            'data': response.data, 'error': None if response.ok else f'HTTP {response.status}'})
+    write_json(Path('state/dungeon-probe.json'), {'observations': observations})
+    print('Probe complete; evidence is retained only in the one-day artifact.')
+
+
+if __name__ == '__main__':
+    main()
