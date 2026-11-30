@@ -2,6 +2,7 @@ import {agendaSlots} from './calendar.mjs';
 import {organizerPage} from './organizer.mjs';
 import Accounts from './account.mjs';
 import ProposalLimits from './proposals.mjs';
+import Auction from './auction.mjs';
 const DAY=86400000;
 const json=(value,status=200,headers={})=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}});
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status})};
@@ -13,6 +14,7 @@ export async function cleanup(env,now=new Date()) {
   const cutoff=new Date(now-DAY*30).toISOString();
   await env.DB.batch(['DELETE FROM groups WHERE starts_at < ?','DELETE FROM completions WHERE confirmed_at < ?','DELETE FROM commands WHERE created_at < ?','DELETE FROM audit WHERE created_at < ?'].map(sql=>env.DB.prepare(sql).bind(cutoff)));
   await Accounts.cleanup(env,now);
+  await Auction.cleanup(env,now);
 }
 async function roster(env) {
   if(env.TEST_ROSTER)return env.TEST_ROSTER;
@@ -103,6 +105,7 @@ export async function handle(request,env,now=new Date()) {
     }
     if(!env.DB)fail(503,'Servizio condiviso non configurato.');await cleanup(env,now);
     const accountRoute=await Accounts.route(request,env,now);if(accountRoute)return accountRoute;
+    const auctionRoute=await Auction.route(request,env,now);if(auctionRoute)return auctionRoute;
     const path=new URL(request.url).pathname.replace(/\/$/,'')||'/';
     if(request.method==='GET'&&path==='/organizer'){
       if(env.LEGACY_AUTH_ENABLED!=='true')return Response.redirect(new URL('/app/#account',request.url),303);

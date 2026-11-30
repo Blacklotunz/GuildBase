@@ -1,0 +1,70 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {handle} from '../backend/worker.mjs';
+import {localDB} from '../backend/local-db.mjs';
+import Auction from '../backend/auction.mjs';
+import {MARKET} from '../backend/auction-config.mjs';
+import {createRequire} from 'node:module';
+const {formatCopper}=createRequire(import.meta.url)('../web/app.js');
+const HOST='https://guildbase.test';
+const hash=async s=>Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))).toString('hex');
+async function setup(){
+ const now=new Date(),env={DB:localDB(),TEST_ROSTER:{members:[{id:'101'},{id:'102'}]}},state={calls:[],status:200,quantity:3420,price:282,ts:now.toISOString(),rows:true,empty:false,wrong:false};
+ const users=[];for(const [id,char]of [['a','101'],['b','102']]){
+  const token=(id==='a'?'a':'b').repeat(64),csrf=id+'-csrf',expires=new Date(now.getTime()+86400000).toISOString();
+  await env.DB.batch([env.DB.prepare('INSERT INTO participants VALUES (?,?,?,?)').bind(id,id,'fixture-'+id,now.toISOString()),env.DB.prepare('INSERT INTO accounts VALUES (?,?,?,?,?,?,?,NULL)').bind(id,'https://oauth.battle.net','fixture-'+id,id,id,now.toISOString(),now.toISOString()),env.DB.prepare('INSERT INTO account_preferences(account_id,selected_ids,main_id) VALUES (?,?,?)').bind(id,JSON.stringify([char]),char),env.DB.prepare('INSERT INTO account_sessions VALUES (?,?,?,?,?,?)').bind(await hash(token),id,id,csrf,now.toISOString(),expires),env.DB.prepare('INSERT INTO participant_characters VALUES (?,?)').bind(id,char),env.DB.prepare('INSERT INTO ownership_proofs VALUES (?,?,?,?,1)').bind(id,char,now.toISOString(),expires)]);users.push({id,csrf,cookie:'__Host-guildbase-session='+token});
+ }
+ env.TEST_AUCTION_FETCH=async(url,request)=>{
+  state.calls.push(url);assert.equal(request.headers.Authorization,undefined);assert.equal(request.headers.Cookie,undefined);assert.equal(request.redirect,'manual');
+  if(state.status!==200)return new Response('{}',{status:state.status,headers:{'Retry-After':'120'}});
+  await env.DB.prepare('DELETE FROM auction_gate').run();
+  if(url.endsWith('/v1/houses'))return Response.json([{house_key:18,house_id:110,region:'eu',house_type:'real',name:'Alliance Auction House'}]);
+  if(url.includes('/items/search?')){const q=new URL(url).searchParams.get('q');return Response.json(q==='missing'?[]:[q==='7067'?{item_id:7067,name:'Elemental Earth'}:{item_id:17056,name:'Light Feather'}]);}
+  if(url.includes('/market?'))return Response.json({house:{house_key:state.wrong?33:18,house_id:110,region:'eu',house_type:'real',name:'Alliance Auction House'},as_of:state.ts,rows:state.rows?[{item:{item_id:17056,name:'Light Feather'},current:{ts:state.ts,min_unit:state.price,quantity:state.quantity}}]:[]});
+  if(url.endsWith('/auctions'))return Response.json({as_of:state.ts,total_auctions:state.empty?0:1,total_quantity:state.empty?0:null,rows:state.empty?[]:[{}]});
+  return Response.json({item_id:17056,name:'Light Feather'});
+ };
+ async function call(path,user=users[0],body,at=now,headers={}){return handle(new Request(HOST+path,{method:body?'POST':'GET',headers:{Origin:HOST,...(user?{Cookie:user.cookie,'X-GuildBase-CSRF':user.csrf}:{}),...headers},...(body?{body:JSON.stringify(body)}:{})}),env,at);}
+ return {env,state,users,now,call,close(){env.DB.close()}};
+}
+test('pinned real EU PvP Alliance house and integer copper formatting; unknown and zero stay distinct',()=>{
+ assert.equal(MARKET.house_id,110);assert.equal(MARKET.house_key,18);assert.equal(Auction.house({house_key:33,house_id:0,region:'eu',house_type:'unified'}),false);
+ assert.equal(formatCopper(10000),'1 oro');assert.equal(formatCopper(4973),'49 argento 73 rame');assert.equal(formatCopper(282),'2 argento 82 rame');assert.equal(formatCopper(null),'Prezzo non disponibile');
+ const base={item:{item_id:1,name:'Fixture'},current:{ts:new Date().toISOString(),min_unit:100,quantity:null}};
+ assert.equal(Auction.quote(base).quantity,null);assert.equal(Auction.quote({...base,current:{...base.current,quantity:0}}).kind,'empty');assert.equal(Auction.quote({...base,current:{...base.current,min_unit:1.5}}).copper,null);
+});
+test('anonymous, non-members, forged ownership and missing CSRF cannot access auction accounts',async()=>{const s=await setup();try{
+ assert.equal((await s.call('/auction/favorites',null)).status,401);assert.equal((await s.call('/auction/favorites',s.users[0],{item_id:17056,saved:true},s.now,{'X-GuildBase-CSRF':'bad'})).status,403);
+ await s.env.DB.prepare('UPDATE ownership_proofs SET active=0 WHERE account_id=?').bind('a').run();assert.equal((await s.call('/auction/search?q=Light')).status,403);assert.equal(s.state.calls.length,0);
+ }finally{s.close()}});
+test('partial-name search, save/reload/change character, separate accounts and idempotent removal',async()=>{const s=await setup();try{
+ const found=await(await s.call('/auction/search?q=Light%20Fea')).json();assert.equal(found.items[0].name,'Light Feather');assert.equal(found.items[0].copper,282);assert.equal(found.items[0].observed_at,s.state.ts);
+ const command={item_id:17056,saved:true,account_id:'b'};await s.call('/auction/favorites',s.users[0],command);await s.call('/auction/favorites',s.users[0],command);
+ await s.env.DB.prepare('UPDATE account_preferences SET main_id=? WHERE account_id=?').bind('another-display','a').run();const fav=await(await s.call('/auction/favorites')).json();assert.deepEqual(fav.favorite_ids,[17056]);assert.equal(fav.items[0].name,'Light Feather');assert.deepEqual((await(await s.call('/auction/favorites',s.users[1])).json()).favorite_ids,[]);
+ const before=s.state.calls.length;await s.call('/auction/favorites');assert.equal(s.state.calls.length,before);
+ for(let i=0;i<2;i++)await s.call('/auction/favorites',s.users[0],{item_id:17056,saved:false});assert.deepEqual((await(await s.call('/auction/favorites')).json()).favorite_ids,[]);
+ assert.equal((await(await s.call('/auction/search?q=7067')).json()).items[0].id,7067);
+ }finally{s.close()}});
+test('missing listings are unknown until a timestamped empty auction response confirms zero',async()=>{const s=await setup();try{
+ s.state.rows=false;let r=await(await s.call('/auction/search?q=Light')).json();assert.equal(r.items[0].kind,'unknown');assert.equal(r.items[0].quantity,null);assert.equal(r.items[0].lookup_failed,true);
+ s.state.empty=true;r=await(await s.call('/auction/search?q=Light',s.users[0],null,new Date(s.now.getTime()+901000))).json();assert.equal(r.items[0].kind,'empty');assert.equal(r.items[0].quantity,0);assert.equal(r.items[0].observed_at,s.state.ts);
+ }finally{s.close()}});
+test('15-minute cache is shared, unchanged observations do not advance time, outages preserve quotes and Retry-After',async()=>{const s=await setup();try{
+ const first=await(await s.call('/auction/search?q=Light')).json(),count=s.state.calls.length;
+ await s.call('/auction/search?q=Light',s.users[1]);assert.equal(s.state.calls.length,count);
+ s.state.price=900;let r=await(await s.call('/auction/search?q=Light',s.users[0],null,new Date(s.now.getTime()+901000))).json();assert.equal(r.items[0].copper,282);assert.equal(r.items[0].observed_at,first.items[0].observed_at);
+ s.state.status=429;r=await(await s.call('/auction/search?q=Light',s.users[0],null,new Date(s.now.getTime()+1802000))).json();assert.equal(r.items[0].copper,282);assert.equal(r.items[0].stale,true);assert.equal(r.items[0].lookup_failed,true);assert.ok((await s.env.DB.prepare('SELECT next_at FROM auction_gate').first()).next_at>Date.now()+100000);const diagnostic=JSON.parse((await s.env.DB.prepare("SELECT value FROM auction_cache WHERE key='diagnostic:18'").first()).value);assert.equal(diagnostic.http_status,429);assert.equal(diagnostic.reason,'http');assert.ok(!diagnostic.path.includes('?'));assert.ok(!JSON.stringify(diagnostic).includes('fixture-secret'));
+ }finally{s.close()}});
+test('wrong-market responses never replace a valid price; newer verified observations do',async()=>{const s=await setup();try{
+ await s.call('/auction/search?q=Light');s.state.wrong=true;s.state.price=10;let r=await(await s.call('/auction/search?q=Light',s.users[0],null,new Date(s.now.getTime()+901000))).json();assert.equal(r.items[0].copper,282);assert.equal(r.items[0].lookup_failed,true);
+ s.state.wrong=false;s.state.ts=new Date(s.now.getTime()+60000).toISOString();r=await(await s.call('/auction/search?q=Light',s.users[0],null,new Date(s.now.getTime()+1802000))).json();assert.equal(r.items[0].copper,10);assert.equal(r.items[0].observed_at,s.state.ts);
+ }finally{s.close()}});
+test('a late shared-cache refresh cannot overwrite a newer observation', {timeout:5000}, async()=>{const s=await setup();try{
+ await s.call('/auction/search?q=Light');const original=s.env.TEST_AUCTION_FETCH;let order=0,release,started;const waiting=new Promise(r=>started=r),hold=new Promise(r=>release=r);
+ s.env.TEST_AUCTION_FETCH=async(url,request)=>{if(!url.includes('/market?'))return original(url,request);await s.env.DB.prepare('DELETE FROM auction_gate').run();const first=++order===1,ts=new Date(s.now.getTime()+(first?30000:60000)).toISOString();if(first){started();await hold;}return Response.json({house:{house_key:18,house_id:110,region:'eu',house_type:'real',name:'Alliance Auction House'},as_of:ts,rows:[{item:{item_id:17056,name:'Light Feather'},current:{ts,min_unit:first?999:123,quantity:10}}]});};
+ const later=new Date(s.now.getTime()+901000),early=s.call('/auction/search?q=Light',s.users[0],null,later);await waiting;const newer=await(await s.call('/auction/search?q=Light',s.users[1],null,later)).json();release();const late=await(await early).json();assert.equal(newer.items[0].copper,123);assert.equal(late.items[0].copper,123);assert.equal(late.items[0].observed_at,newer.items[0].observed_at);
+ }finally{s.close()}});
+test('a provider response beyond the former eight-second limit still returns a valid quote', {timeout:12000},async()=>{const s=await setup();try{
+ const original=s.env.TEST_AUCTION_FETCH;s.env.TEST_AUCTION_FETCH=async(url,request)=>{if(url.includes('/market?'))await new Promise((resolve,reject)=>{const timer=setTimeout(resolve,8200);request.signal.addEventListener('abort',()=>{clearTimeout(timer);reject(request.signal.reason)},{once:true});});return original(url,request);};
+ const result=await(await s.call('/auction/search?q=Light')).json();assert.equal(result.items[0].copper,282);assert.equal(result.items[0].lookup_failed,false);
+ }finally{s.close()}});

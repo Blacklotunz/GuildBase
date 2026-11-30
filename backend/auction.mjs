@@ -1,0 +1,104 @@
+import Accounts from './account.mjs';
+import {MARKET} from './auction-config.mjs';
+const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
+const validId=id=>Number.isSafeInteger(id)&&id>0&&id<=2147483647;
+const stamp=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))&&Date.parse(value)<=Date.now()+300000;
+const whole=value=>Number.isSafeInteger(value)&&value>=0;
+const reply=value=>new Response(JSON.stringify(value),{headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+const key=id=>'quote:'+MARKET.house_key+':'+id;
+async function cached(env,key){const row=await env.DB.prepare('SELECT * FROM auction_cache WHERE key=?').bind(key).first();return row?{...row,data:JSON.parse(row.value)}:null;}
+async function put(env,key,data,now,failed=false){await env.DB.prepare('INSERT INTO auction_cache VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,checked_at=excluded.checked_at,failed=excluded.failed').bind(key,JSON.stringify(data),now.toISOString(),failed?1:0).run();}
+const fresh=(row,now)=>row&&now.getTime()-Date.parse(row.checked_at)<MARKET.fresh_ms;
+async function diagnostic(env,path,reason,status=null){await put(env,'diagnostic:'+MARKET.house_key,{path:path.split('?')[0],reason,http_status:status,observed_at:new Date().toISOString()},new Date(),true);}
+async function upstream(env,path,budget){
+ // D1 is the shared throttle across isolates. Reserve the next slot atomically;
+ // no Blizzard credentials, cookies or headers are forwarded to this provider.
+ const now=Date.now();
+ const gate=await env.DB.prepare('INSERT INTO auction_gate VALUES (1,?) ON CONFLICT(id) DO UPDATE SET next_at=MAX(auction_gate.next_at,?)+1100 WHERE auction_gate.next_at<=? RETURNING next_at').bind(now+1100,now,now+2200).first();
+ if(!gate)throw Error('provider_backoff');
+ const delay=gate.next_at-1100-now;if(delay>0)await new Promise(resolve=>setTimeout(resolve,delay));
+ const remaining=(budget?.deadline??Date.now()+30000)-Date.now();if(remaining<=0){await diagnostic(env,path,'budget_exhausted');throw Error('provider_unavailable');}
+ let response;try{response=await (env.TEST_AUCTION_FETCH||fetch)(MARKET.origin+path,{headers:{Accept:'application/json'},redirect:'manual',signal:AbortSignal.timeout(Math.min(20000,remaining))});}catch(e){await diagnostic(env,path,['TimeoutError','AbortError'].includes(e?.name)?'timeout':'network');throw Error('provider_unavailable');}
+ if(!response.ok){
+  if(response.status===429||response.status===503){const value=response.headers.get('Retry-After');const seconds=Number(value);const retry=value?(Number.isFinite(seconds)?Date.now()+Math.max(1,seconds)*1000:Date.parse(value)):Date.now()+60000;await env.DB.prepare('UPDATE auction_gate SET next_at=MAX(next_at,?) WHERE id=1').bind(Number.isFinite(retry)?retry:Date.now()+60000).run();}
+  await diagnostic(env,path,'http',response.status);throw Error('provider_http_'+response.status);
+ }
+ try{return await response.json();}catch(e){await diagnostic(env,path,['TimeoutError','AbortError'].includes(e?.name)?'timeout':'invalid_json',response.status);throw Error('provider_unavailable');}
+}
+function house(data){return data&&data.house_key===MARKET.house_key&&data.house_id===MARKET.house_id&&data.region===MARKET.region&&data.house_type===MARKET.house_type&&data.name===MARKET.house_name;}
+async function verified(env,now,budget){
+ const old=await cached(env,'house:'+MARKET.house_key);if(fresh(old,now)){if(old.failed)throw Error('market_not_verified');return;}
+ try{const rows=await upstream(env,'/v1/houses',budget);if(!Array.isArray(rows)||!rows.some(house))throw Error('market_mismatch');await put(env,'house:'+MARKET.house_key,{verified:true},now);}
+ catch(e){await put(env,'house:'+MARKET.house_key,{},now,true);throw e;}
+}
+function item(raw){return raw&&validId(raw.item_id)&&typeof raw.name==='string'&&raw.name.length>0&&raw.name.length<=200?{id:raw.item_id,name:raw.name}:null;}
+async function remember(env,items,now){if(items.length)await env.DB.batch(items.map(m=>env.DB.prepare('INSERT INTO auction_cache VALUES (?,?,?,0) ON CONFLICT(key) DO UPDATE SET value=excluded.value,checked_at=excluded.checked_at,failed=0').bind('item:'+m.id,JSON.stringify(m),now.toISOString())));}
+async function metadata(env,id,now,budget){const old=await cached(env,'item:'+id);if(old)return old.data;const data=item(await upstream(env,'/v1/items/'+id,budget));if(!data||data.id!==id)fail(404,'Oggetto non trovato.');await remember(env,[data],now);return data;}
+async function search(env,q,now,budget){
+ const cacheKey='search:'+q.toLowerCase(),old=await cached(env,cacheKey);
+ if(fresh(old,now)&&!old.failed)return {items:old.data,unavailable:false};
+ try{await verified(env,now,budget);const data=await upstream(env,'/v1/items/search?q='+encodeURIComponent(q),budget);if(!Array.isArray(data))throw Error('search_shape');const items=data.map(item).filter(Boolean).filter(m=>!/^\d+$/.test(q)||m.id===Number(q)).slice(0,10);await remember(env,items,now);await put(env,cacheKey,items,now);return {items,unavailable:false};}
+ catch(_){return {items:old?.data||[],unavailable:true};}
+}
+function quote(row){
+ const m=item(row?.item),c=row?.current;if(!m||!c||!stamp(c.ts))return null;
+ const quantity=whole(c.quantity)?c.quantity:null,price=whole(c.min_unit)&&c.min_unit>0?c.min_unit:null;
+ return {...m,copper:quantity===0?null:price,quantity,observed_at:new Date(c.ts).toISOString(),kind:quantity===0?'empty':price!==null?'listed':'unknown'};
+}
+async function prices(env,items,now,budget){
+ const records=items.length?(await env.DB.prepare('SELECT * FROM auction_cache WHERE key IN ('+items.map(()=>'?').join(',')+')').bind(...items.map(m=>key(m.id))).all()).results:[];
+ const old=new Map(records.map(row=>[Number(row.key.split(':').at(-1)),{...row,data:JSON.parse(row.value)}]));
+ const writes=[];function save(id,value,failed=false){const status=failed?1:value.source_older?2:0;old.set(id,{data:value,checked_at:now.toISOString(),failed:status});writes.push(env.DB.prepare(`INSERT INTO auction_cache VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=CASE WHEN (COALESCE(json_extract(excluded.value,'$.observed_at'),'')>COALESCE(json_extract(auction_cache.value,'$.observed_at'),'')) OR (json_extract(auction_cache.value,'$.kind')='unknown' AND json_extract(excluded.value,'$.kind')<>'unknown' AND COALESCE(json_extract(excluded.value,'$.observed_at'),'')>=COALESCE(json_extract(auction_cache.value,'$.observed_at'),'')) THEN excluded.value ELSE auction_cache.value END,checked_at=MAX(auction_cache.checked_at,excluded.checked_at),failed=CASE WHEN excluded.checked_at>=auction_cache.checked_at THEN excluded.failed ELSE auction_cache.failed END`).bind(key(id),JSON.stringify(value),now.toISOString(),status));}
+ const needed=items.filter(m=>!fresh(old.get(m.id),now));
+ if(needed.length){
+  try{
+   await verified(env,now,budget);
+   const data=await upstream(env,`/v1/houses/${MARKET.house_key}/market?ids=`+needed.map(m=>m.id).join(','),budget);
+   if(!house(data.house)||!stamp(data.as_of)||!Array.isArray(data.rows))throw Error('market_mismatch');
+   const received=new Map(data.rows.map(row=>{const q=quote(row);return [q?.id,q]}));
+   let confirmations=0;for(const m of needed){
+    let value=received.get(m.id);const previous=old.get(m.id);
+    // Missing market rows are unknown, not zero. Confirm absence with the
+    // bounded per-item auction endpoint (never fetch the full auction house).
+    if((!value||Date.parse(value.observed_at)<Date.parse(data.as_of))&&confirmations++<3){
+     try{const empty=await upstream(env,`/v1/houses/${MARKET.house_key}/items/${m.id}/auctions`,budget);if(stamp(empty.as_of)&&empty.total_quantity===0&&empty.total_auctions===0&&Array.isArray(empty.rows)&&empty.rows.length===0)value={...m,copper:null,quantity:0,observed_at:new Date(empty.as_of).toISOString(),kind:'empty'};}catch(_){}
+    }
+    if(!value){save(m.id,previous?.data||{...m,copper:null,quantity:null,observed_at:null,kind:'unknown'},true);continue;}
+    if(value.kind==='unknown'&&previous?.data.kind&&previous.data.kind!=='unknown'){save(m.id,previous.data,true);continue;}
+    value.source_older=Date.parse(value.observed_at)<Date.parse(data.as_of);
+    // Never move a source timestamp backwards or invent a new observation
+    // merely because another 15-minute freshness check has run.
+    if(previous?.data.observed_at&&previous.data.kind!=='unknown'&&Date.parse(value.observed_at)<=Date.parse(previous.data.observed_at))value={...previous.data,source_older:!!value.source_older||!!previous.data.source_older};
+    save(m.id,value);
+   }
+  }catch(_){for(const m of needed){const previous=old.get(m.id);save(m.id,previous?.data||{...m,copper:null,quantity:null,observed_at:null,kind:'unknown'},true);}}
+ }
+ if(writes.length){await env.DB.batch(writes);const rows=(await env.DB.prepare('SELECT * FROM auction_cache WHERE key IN ('+items.map(()=>'?').join(',')+')').bind(...items.map(m=>key(m.id))).all()).results;for(const row of rows)old.set(Number(row.key.split(':').at(-1)),{...row,data:JSON.parse(row.value)});}
+ const result=[];for(const m of items){const row=old.get(m.id),value=row?.data||{...m,copper:null,quantity:null,observed_at:null,kind:'unknown'};result.push({...value,stale:!!row?.failed||!!value.source_older||!value.observed_at||now.getTime()-Date.parse(value.observed_at)>90*60000,lookup_failed:row?.failed===1,checked_at:row?.checked_at||null});}return result;
+}
+async function route(request,env,now=new Date()){
+ const url=new URL(request.url);if(!url.pathname.startsWith('/auction/'))return null;
+ const origin=request.headers.get('Origin');if(origin&&origin!==url.origin)fail(403,'Apri Asta sul dominio personale MAGAZ.');
+ const actor=await Accounts.authorize(request,env,now);await Accounts.refreshOwnership(env,actor,now);
+ if(!(await Accounts.owned(env,actor,now)).length)fail(403,'Asta richiede un personaggio verificato del roster della gilda.');
+ const budget={deadline:Date.now()+30000};
+ const favorites=async()=>(await env.DB.prepare('SELECT item_id FROM auction_favorites WHERE account_id=? ORDER BY created_at,item_id').bind(actor.account_id).all()).results.map(r=>r.item_id);
+ if(url.pathname==='/auction/favorites'&&request.method==='POST'){
+  let body;try{const raw=await request.text();if(raw.length>1024)throw Error();body=JSON.parse(raw);}catch(_){fail(400,'Richiesta non valida.');}
+  if(!validId(body?.item_id)||typeof body.saved!=='boolean')fail(400,'Scegli un oggetto valido.');
+  if(body.saved){await metadata(env,body.item_id,now,budget);await env.DB.prepare('INSERT INTO auction_favorites SELECT ?,?,? WHERE (SELECT COUNT(*) FROM auction_favorites WHERE account_id=?)<30 ON CONFLICT(account_id,item_id) DO NOTHING').bind(actor.account_id,body.item_id,now.toISOString(),actor.account_id).run();if(!(await favorites()).includes(body.item_id))fail(409,'Puoi salvare fino a 30 preferiti.');}
+  else await env.DB.prepare('DELETE FROM auction_favorites WHERE account_id=? AND item_id=?').bind(actor.account_id,body.item_id).run();
+  return reply({favorite_ids:await favorites()});
+ }
+ if(request.method!=='GET')fail(405,'Metodo non supportato.');
+ const ids=await favorites();let items=[],unavailable=false;
+ if(url.pathname==='/auction/search'){
+  const q=(url.searchParams.get('q')||'').trim();if((q.length<2&&!/^\d+$/.test(q))||q.length>60)fail(400,'Inserisci almeno due caratteri o un ID oggetto.');
+  const found=await search(env,q,now,budget);items=found.items;unavailable=found.unavailable;
+ }else if(url.pathname==='/auction/favorites'){
+  const rows=ids.length?(await env.DB.prepare('SELECT value FROM auction_cache WHERE key IN ('+ids.map(()=>'?').join(',')+')').bind(...ids.map(id=>'item:'+id)).all()).results:[];const names=new Map(rows.map(r=>{const m=JSON.parse(r.value);return [m.id,m]}));items=ids.map(id=>names.get(id)||{id,name:'Item #'+id});
+ }else fail(404,'Operazione asta non trovata.');
+ return reply({market:{provider:MARKET.provider,label:MARKET.label,house_id:MARKET.house_id,house_key:MARKET.house_key},favorite_ids:ids,items:await prices(env,items,now,budget),search_unavailable:unavailable});
+}
+async function cleanup(env,now){await env.DB.prepare("DELETE FROM auction_cache WHERE checked_at<? AND key NOT IN (SELECT 'item:'||item_id FROM auction_favorites)").bind(new Date(now.getTime()-30*86400000).toISOString()).run();}
+export default {route,cleanup,quote,house};
