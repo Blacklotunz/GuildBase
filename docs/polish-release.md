@@ -1,3 +1,5 @@
+> Historical release audit. Current production behavior and setup: [MAGAZ v1 release](v1-release.md) and [README](../README.md). Weekly quotas and verified final-boss inference supersede the former rolling/manual-only rules.
+
 # MAGAZ polish release
 
 One displayed character reuses `main_id` / `mainId` and preserves all previous selection IDs. The selector lists every verified owned character. Only the displayed character appears on Home, personal daily progress, normal guild lists and profession rankings. Booking history retains original character IDs; editing an existing reservation retains its character. Public agenda adds only a flat `hidden_character_ids` presentation list, without account IDs, identity or character groupings. No authorization decision uses it. Accounts without a saved choice keep the existing fallback behavior.

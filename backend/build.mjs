@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 const root=path.dirname(fileURLToPath(import.meta.url)),out=path.join(root,'dist/server');fs.mkdirSync(out,{recursive:true});
 const calendar=fs.readFileSync(path.join(root,'calendar.mjs'),'utf8').replaceAll('export function','function');
 const organizer=fs.readFileSync(path.join(root,'organizer.mjs'),'utf8').replaceAll('export function','function');
-const proposals="const ProposalLimits=(()=>{\n"+fs.readFileSync(path.join(root,'proposals.mjs'),'utf8').replace('export default {','return {')+'\n})();';
+const proposals="const ProposalLimits=(()=>{\n"+fs.readFileSync(path.join(root,'proposals.mjs'),'utf8').replace("import {romeParts,romeStart} from './calendar.mjs';",'').replace('export default {','return {')+'\n})();';
 const account="const Accounts=(()=>{\n"+fs.readFileSync(path.join(root,'account.mjs'),'utf8').replace("import ProposalLimits from './proposals.mjs';",'').replace('export default {','return {')+'\n})();';
 const market=fs.readFileSync(path.join(root,'auction-config.mjs'),'utf8').replace('export const','const');
 const auction="const Auction=(()=>{\n"+fs.readFileSync(path.join(root,'auction.mjs'),'utf8').replace("import Accounts from './account.mjs';",'').replace("import {MARKET} from './auction-config.mjs';",'').replace('export default {','return {')+'\n})();';

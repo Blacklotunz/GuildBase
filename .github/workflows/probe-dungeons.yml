@@ -5,7 +5,7 @@ on:
       dataset:
         description: Dati da verificare
         type: choice
-        options: [dungeons, character-fields]
+        options: [dungeons, character-fields, item-media]
         default: dungeons
 permissions:
   contents: read

@@ -35,9 +35,10 @@ async function snapshot(env,now) {
   const groups=(await env.DB.prepare('SELECT slot,starts_at,dungeon_id,creator_id,revision,cancelled,updated_at FROM groups ORDER BY starts_at').all()).results;
   const reservations=(await env.DB.prepare('SELECT r.slot,r.participant_id,p.nickname,r.character_id,s.role,r.seat,r.confirmed_revision FROM reservations r JOIN participants p ON p.id=r.participant_id JOIN seats s ON s.seat=r.seat ORDER BY r.slot,r.seat').all()).results;
   const completions=(await env.DB.prepare('SELECT c.character_id,c.dungeon_id,c.confirmed_at,c.participant_id,p.nickname FROM completions c JOIN participants p ON p.id=c.participant_id').all()).results;
+  const overrides=(await env.DB.prepare('SELECT character_id,dungeon_id,updated_at FROM completion_overrides').all()).results;
   // Only public roster IDs to suppress in presentation; no account IDs or associations leave D1.
   const hidden=(await env.DB.prepare('SELECT c.character_id FROM participant_characters c JOIN accounts a ON a.participant_id=c.participant_id JOIN account_preferences p ON p.account_id=a.id WHERE a.disabled_at IS NULL AND p.main_id IS NOT NULL AND p.main_id<>c.character_id AND EXISTS (SELECT 1 FROM participant_characters selected WHERE selected.participant_id=a.participant_id AND selected.character_id=p.main_id)').all()).results.map(r=>r.character_id);
-  return {hidden_character_ids:hidden,server_time:now.toISOString(),timezone:'Europe/Rome',retention_days:30,slots:agendaSlots(now),groups:groups.map(g=>({...g,participants:reservations.filter(r=>r.slot===g.slot)})),manual_completions:completions,proposal_policy:ProposalLimits.policy(env)};
+  return {hidden_character_ids:hidden,server_time:now.toISOString(),timezone:'Europe/Rome',retention_days:30,slots:agendaSlots(now),groups:groups.map(g=>({...g,participants:reservations.filter(r=>r.slot===g.slot)})),manual_completions:completions,completion_overrides:overrides,proposal_policy:ProposalLimits.policy(env)};
 }
 async function authorize(request,env,admin=false,now=new Date()) {
   const account=await Accounts.session(request,env,now);
@@ -68,7 +69,7 @@ async function applyCommand(env,actor,body,path,now,makeStatements) {
   add(`INSERT INTO commands(participant_id,request_id,body_hash,created_at) SELECT ?,?,?,? WHERE ${once}`,[actor.id,body.request_id,digest,now.toISOString(),actor.id,body.request_id]);
   add('DELETE FROM _checks');
   try{await env.DB.batch(statements);}catch(_){
-    if(path==='/propose'){const usage=await ProposalLimits.usage(env,actor.id,now);if(!usage.remaining)fail(429,`Limite raggiunto: ${usage.limit} proposte in ${usage.window_days} giorni. Le proposte annullate restano nel conteggio fino alla scadenza.`);}
+    if(path==='/propose'){const usage=await ProposalLimits.usage(env,actor.id,now);if(!usage.remaining)fail(429,`Limite raggiunto: ${usage.limit} proposte questa settimana. Il conteggio riparte lunedì alle 00:00 Europe/Rome. Le proposte annullate contano comunque.`);}
     fail(409,'Il gruppo è cambiato, il posto non è più libero o il personaggio non è associato al tuo account. Aggiorna e riprova.');
   }
 }
@@ -166,9 +167,11 @@ export async function handle(request,env,now=new Date()) {
         }
       }else if(path==='/reserve')reservation(statements,actor,body,now);
       else if(path==='/completion'){
-        if(typeof body.completed!=='boolean')fail(400,'Conferma non valida.');guard('EXISTS (SELECT 1 FROM participant_characters WHERE participant_id=? AND character_id=?)',[actor.id,body.character_id]);
-        if(body.completed)mutate(`INSERT INTO completions SELECT ?,?,?,? WHERE $ONCE ON CONFLICT(character_id,dungeon_id) DO UPDATE SET confirmed_at=excluded.confirmed_at,participant_id=excluded.participant_id`,[actor.id,body.character_id,body.dungeon_id,now.toISOString()]);
+        if(body.completed!==null&&typeof body.completed!=='boolean')fail(400,'Conferma non valida.');guard('EXISTS (SELECT 1 FROM participant_characters WHERE participant_id=? AND character_id=?)',[actor.id,body.character_id]);
+        if(body.completed===true)mutate(`INSERT INTO completions SELECT ?,?,?,? WHERE $ONCE ON CONFLICT(character_id,dungeon_id) DO UPDATE SET confirmed_at=excluded.confirmed_at,participant_id=excluded.participant_id`,[actor.id,body.character_id,body.dungeon_id,now.toISOString()]);
         else mutate('DELETE FROM completions WHERE participant_id=? AND character_id=? AND dungeon_id=? AND $ONCE',[actor.id,body.character_id,body.dungeon_id]);
+        if(body.completed===false)mutate(`INSERT INTO completion_overrides SELECT ?,?,?,? WHERE $ONCE ON CONFLICT(character_id,dungeon_id) DO UPDATE SET participant_id=excluded.participant_id,updated_at=excluded.updated_at`,[actor.id,body.character_id,body.dungeon_id,now.toISOString()]);
+        else mutate('DELETE FROM completion_overrides WHERE participant_id=? AND character_id=? AND dungeon_id=? AND $ONCE',[actor.id,body.character_id,body.dungeon_id]);
       }else{
         guard('EXISTS (SELECT 1 FROM groups WHERE slot=? AND starts_at>? AND cancelled=0)',[body.slot,now.toISOString()]);
         if(path==='/leave')mutate('DELETE FROM reservations WHERE slot=? AND participant_id=? AND $ONCE',[body.slot,actor.id]);

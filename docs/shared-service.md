@@ -1,69 +1,62 @@
-# Dungeon e calendario condivisi
+# Personal shared service
 
-API personale verificata: https://guildbase-api.personal-migration.workers.dev · organizzatore: https://guildbase-api.personal-migration.workers.dev/organizer. L'account personale è stato verificato tramite login interattivo Wrangler e `whoami`; account ID e database ID restano solo nella configurazione locale ignorata. Il Worker usa il cron `31 */3 * * *` per la pulizia.
+Current production: personal Cloudflare Worker `guildbase-api`, D1 `guildbase`, GitHub `mbarisione/GuildBase`.
+Player entry: https://guildbase-api.personal-migration.workers.dev/app/.
+No company hosting, organizer-key login or participant-invite login is used in production.
+Legacy compatibility code exists for isolated tests and explicit historical migrations only; it is disabled by
+`LEGACY_AUTH_ENABLED=false` and `ORGANIZERS_ENABLED=false`.
 
-Collaudo migrazione: 25 test Python e 24 JavaScript, build frontend/Worker e browser a 320/390/1440 px. La suite `tests/shared-browser.cjs` è stata eseguita anche contro un Worker e D1 temporanei separati con soli fixture: organizer, inviti, associazioni, recupero/revoca, tre sessioni, gruppi condivisi, proposte concorrenti, ruoli, riconferma, annullamento, conferme manuali e guasti simulati. Il runner `scripts/test_isolated_cloud.py` rifiuta il database di produzione e usa una chiave di test effimera mai stampata o salvata. Il test di produzione `tests/personal-organizer-browser.cjs` è in sola lettura: l'utente inserisce la chiave nella finestra browser, senza renderla disponibile al processo di test; verifica login, reload/logout e rifiuto di chiavi errate e header contraffatti.
+## Accounts and writes
 
-La pubblicazione Pages usa `scripts/deploy_pages.cjs` nello stesso workflow Actions: cerca l’artifact della sola esecuzione corrente via REST e pubblica tramite API Pages con OIDC, quindi attende l’esito. Questo evita il problema riprodotto due volte con la ricerca interna ArtifactService di deploy-pages@v4. Non vengono stampati payload con token; artifact mancante, duplicato, scaduto o deployment fallito non viene dichiarato riuscito.
+Battle.net authorization-code login verifies issuer/sub; Forever `wow.profile` discovery establishes character ownership.
+Only currently verified guild members can write. First login never grants a role. Preferences choose one displayed
+character and synchronize through D1. Browser selections and nicknames never prove ownership.
+Host-only Secure/HttpOnly/SameSite=Lax sessions work on `/app/` without third-party cookies. Writes require CSRF and same origin.
+[Account details](battlenet-accounts.md).
 
-La dashboard resta su https://mbarisione.github.io/GuildBase/. Il backend usa un Worker Cloudflare e D1 nell’account personale del proprietario. `web/service.json` contiene il nuovo URL pubblico, mai una credenziale. Finché `api_url` è `null`, calendario e conferme condivise sono indisponibili; roster, professioni e catalogo restano consultabili. Il frontend non chiama Blizzard.
+One group per slot, one seat per participant (including alts), unique role seats, atomic D1 batches and idempotent request IDs
+prevent overbooking and double counting. Changing the instance invalidates previous booking confirmations.
+Existing reservations keep their original character even after the displayed character changes.
 
-## Account e partecipanti
+## Proposals and calendar
 
-Il percorso corrente ? documentato in [Account Battle.net](battlenet-accounts.md). La dashboard pubblica apre il Worker personale per il login e tutte le operazioni autenticate. Il principale e la selezione si sincronizzano sull'account verificato.
+Six proposals per authenticated account per **calendar week**, Monday 00:00 Europe/Rome to next Monday 00:00.
+`backend/proposals.mjs` derives SQL enforcement and response usage from the same DST-aware boundaries.
+Creation audit records count, including cancelled proposals; reservations do not. Existing records since Monday count
+in the release week. Concurrent sixth/seventh submissions cannot both succeed; identical retries consume one proposal.
+The fixed policy is validated against `PROPOSAL_LIMIT=6`, `PROPOSAL_LIMIT_SCOPE=account`, `PROPOSAL_PERIOD=calendar_week`.
 
-Chi propone per primo uno slot libero sceglie il dungeon. Il limite ? sei proposte per account in una finestra mobile di 14 giorni; le proposte annullate continuano a contare. Non sono previsti organizzatori. Chiavi organizzatore e inviti restano codice di compatibilit? per test/migrazioni esplicite, disattivato in produzione.
+The calendar independently shows today plus six Rome dates and only future departures, Tue/Thu/Sat/Sun at 21:00/23:00.
+At local midnight the server/browser advance the window. Stored future groups are not deleted when outside the window.
+Start times impose no fixed duration.
 
-## Consistenza e conservazione
+## Completions and collection
 
-Un gruppo per slot, un posto per partecipante (anche con alt) e un personaggio per posto sono vincoli SQLite. I cinque posti sono una vista immutabile: Tank, Healer, tre DPS. Asserzioni e mutazioni eseguite nello stesso `DB.batch()` sono atomiche; nessuna scrittura dipende soltanto dalla disponibilità mostrata nel browser. `request_id` e digest del comando rendono idempotente un reinvio, anche simultaneo. Cambiare personaggio/ruolo non libera il vecchio posto se il nuovo è occupato. Una revisione del dungeon invalida le conferme precedenti; prenotare nuovamente riconferma la revisione attuale. Nessuna durata garantita è assegnata alle partenze.
+A positive count for a verified final encounter of the specific instance establishes the guild's automatic completion.
+The catalog records the final encounter, actual statistic ID/name and Forever-compatible source. Ten of 35 are covered;
+no alternative ending is invented. Existing retained evidence is evaluated immediately, not only after another kill.
+Unmapped instances and absent statistics stay unknown unless manually confirmed. Explicit zero is distinct from absence.
 
-Gli slot sono generati per i sette date locali (oggi e i sei giorni successivi) in Europe/Rome, con conversione DST tramite Intl. Gruppi passati non modificabili; gruppi, conferme manuali, audit e comandi scadono dopo 30 giorni. La pulizia avviene ad ogni richiesta e nel workflow ogni tre ore **prima** della raccolta Blizzard, anche se quest’ultima fallisce. `POST /maintenance` può soltanto eliminare dati già scaduti, come `GET /agenda`: non richiede una chiave privilegiata. Identità e associazioni esplicite rimangono fino alla revoca dell’organizzatore; non contengono osservazioni Blizzard. Non ci sono copie D1 in artifact GitHub. La retention originale delle osservazioni Blizzard rimane in vigore, incluso `freshness.dungeons` separato.
+Positive manual confirmations are preserved. `completion_overrides` stores explicit negative user corrections; these take
+precedence over future scans until the user chooses automatic detection or a new manual confirmation. The collector
+cannot overwrite that preference. Observation timestamps are not run dates. [Coverage and sources](v1-release.md).
 
-## Copertura verificata del catalogo e dei completamenti
+Collection keeps the existing `en_US` locale, below-level-10 availability handling and Moon Nez diagnostics. Failures
+preserve valid observations with their original timestamps. Equipment media is a shared, retained item-ID cache;
+optional icon failures do not make a valid roster unusable. Rendering uses published JSON and verified CDN images.
 
-`dungeons.json` conserva ID originali di statistiche/criteri, fonti e data di verifica. Nove nuovi dungeon hanno fascia consigliata e dimensione da cinque confermate dalla [panoramica Blizzard del 20 ottobre 2026](https://worldofwarcraft.blizzard.com/en-us/news/24301455/). I dungeon/ali di ritorno sono attestati dalle definizioni Spelunker o statistiche; le loro fasce e dimensioni sono ora documentate dalla fonte del client Forever descritta nell’audit del catalogo. Nessuna fascia Classic viene importata. Le fasce e le dimensioni dei dungeon di ritorno sono state recuperate dai dati documentati del client Forever: vedi [audit del catalogo](dungeon-calendar-release.md). Le proposte di gruppo sono limitate ai dungeon verificati da cinque; le conferme manuali sono disponibili per tutto il catalogo.
+## Retention and deployment
 
-Probe autenticati en_US, namespace `profile-forever-eu`, run [46469560632](https://github.com/mbarisione/GuildBase/actions/runs/46469560632) e [46470050574](https://github.com/mbarisione/GuildBase/actions/runs/46470050574), 30 novembre 2026:
+Groups, positive confirmations, audit and idempotency commands expire after 30 days. Sessions, proofs and tokens have
+separate cleanup. Negative corrections are account preferences and cascade when the character association is removed.
+D1 contains no collector comparison state; no D1 database is published in GitHub artifacts.
+Collector state/artifact retention and the public seven-day event window remain unchanged.
 
-| Percorso dopo `/profile/wow/character/{slug}` | Wazza Gana e Muriz Zone | Significato |
-|---|---|---|
-| `/encounters` | 200 con link | Nessuna prova di completamento |
-| `/encounters/dungeons` | 200, solo self-link | Nessun record di completamento esposto |
-| `/achievements` | 200 con Spelunker | Definizioni 62031/62032/62033: `is_account_wide:true`; non attribuibili al personaggio. Un criterio combina Ragefire Chasm e Hall of Thanes |
-| `/statistics` | 200, statistiche combattimento | Non sono i completamenti |
-| `/achievements/statistics` | 200, contatori boss | Evidenze automatiche limitate a ID e nomi verificati; non attestano il percorso completo |
+Use the ignored personal `backend/wrangler.toml`. Apply pending migrations before Worker deployment; do not recreate or
+reset the database. Migration 0004 adds a correction table and audit index without changing bookings or confirmations.
+Run tests, deploy with Wrangler, then merge and dispatch the existing GitHub Pages workflow on main.
+The workflow recovers comparison state and preserves the last working dashboard on unusable collection output.
+[Exact commands and check list](../README.md#personal-deployment).
 
-Moon Nez: 404 su tutti questi percorsi, diagnostica conservata. `/data/wow/journal-instance/index` static-forever-eu: 200 con solo self-link. Nessuna run nota fornita da un giocatore è stata verificata indipendentemente: non dichiarare completamenti individuali automatici certi. Le risposte raw dei probe scadono nell’artifact dopo un giorno; questa tabella conserva solo esiti e copertura.
-
-Il collector ordinario legge solo `/achievements/statistics`, verifica l’ID personaggio e salva un sottoinsieme dei contatori mappati con `observed_at` e `source_updated_at` distinti. Un valore zero non produce evidenza positiva. Una risposta vuota valida è distinta da richiesta fallita o campi assenti. Un errore conserva l’osservazione e la sua data originale; il dettaglio mostra la freschezza. I profili sotto livello 10 restano indisponibilità attese e vengono ritentati. Non si leggono achievement account-wide come completamenti personali e non si deduce nulla dagli oggetti equipaggiati.
-
-## Sviluppo e distribuzione personale
-
-Richiede Node 24 per test SQLite e Python 3.11+. Esegui `python -m unittest discover -s tests -v` e `node --test tests/dashboard.test.cjs tests/shared.test.mjs tests/accounts.test.mjs tests/pages.test.cjs` dalla radice.
-
-Solo per il vecchio percorso di compatibilit?, il server locale usa `GUILDBASE_ORGANIZER_KEY` (almeno 32 caratteri casuali), `node backend/local-server.mjs` e SQLite in `state/shared/shared.sqlite`, ignorato da Git. Il CLI `backend/admin.mjs` usa `GUILDBASE_API_URL` e la stessa chiave e scrive gli inviti soltanto in `state/private-invites/`.
-
-### Attivazione nell’account personale
-
-1. Crea un account personale su https://dash.cloudflare.com/ con email, recupero e fatturazione personali. Dal checkout locale esegui `npx wrangler@4 login` e `npx wrangler@4 whoami`. Controlla esplicitamente l’account selezionato; in presenza di più account imposta `CLOUDFLARE_ACCOUNT_ID` al tuo ID personale.
-2. Copia `backend/wrangler.example.toml` in `backend/wrangler.toml` (ignorato da Git). Dalla radice esegui `npx wrangler@4 d1 create guildbase`. Riporta l’ID restituito nel campo `database_id` della configurazione. Il UUID tutto zero è un segnaposto.
-3. Prima di inizializzare il database, verifica se esistono dati da trasferire dal servizio precedente. Segui la sezione successiva se ne esistono. Per un database nuovo e vuoto esegui `npx wrangler@4 d1 migrations apply guildbase --remote --config backend/wrangler.toml`.
-4. Configura il client Battle.net e i secret con i prompt nascosti descritti nella [guida account](battlenet-accounts.md). Mantieni `LEGACY_AUTH_ENABLED=false`, `ORGANIZERS_ENABLED=false` e la quota per account 6/14. Non occorre creare `ORGANIZER_KEY`.
-5. Esegui `npx wrangler@4 deploy --config backend/wrangler.toml`. L'entrypoint ? `backend/worker.mjs`; `backend/build.mjs` produce anche un bundle ESM autonomo.
-6. Verifica `/agenda`, `/app/` e il login reale. Prova preferenze su due sessioni e la propriet? dei personaggi prima delle operazioni autenticate. Il vecchio `/organizer` rimanda all'account; richieste legacy non devono autorizzare scritture.
-7. Imposta `api_url` in `web/service.json` al workers.dev verificato e `auth_mode` a `battlenet`. Mantieni `ALLOWED_ORIGINS=https://mbarisione.github.io`. Pubblica il frontend tramite il workflow GitHub esistente e verifica l'ingresso dal sito pubblico.
-8. Il Worker ha un proprio cron di pulizia. La manutenzione aggiuntiva GitHub è best-effort: un backend indisponibile non blocca la raccolta Blizzard.
-
-### Trasferimento e dismissione del servizio precedente
-
-Il vecchio ambiente aziendale resta separato da questo ramo di migrazione. Cambiare il codice GitHub non trasferisce o elimina il vecchio database.
-
-- Prima del passaggio verifica la presenza di partecipanti, associazioni, gruppi, prenotazioni e conferme. Se ci sono dati reali, sospendi temporaneamente le scritture del vecchio servizio e usa gli strumenti amministrativi del suo hosting per un export SQLite/SQL completo. Conserva la copia solo in una cartella privata esclusa da Git. Non pubblicare hash dei codici, audit o dump nel repository o nel bundle.
-- Importa la copia in un D1 personale vuoto preservando schema, ID e hash dei codici. Non applicare nuovamente la migrazione iniziale a uno schema già importato. Registra/verifica la baseline delle migrazioni prima di introdurre successive modifiche allo schema. Confronta conteggi e associazioni e prova almeno un invito esistente e le prenotazioni.
-- Se il database precedente è vuoto, documenta questa verifica e inizializza normalmente il database personale.
-- Dopo il collaudo e il cambio dell’URL pubblico, disattiva il vecchio Worker, elimina database e segreti aziendali e rimuovi le precedenti anteprime del progetto. Queste operazioni richiedono l’accesso al vecchio hosting e non sono eseguite dal deploy Cloudflare.
-- Verifica del 30 novembre 2026: il database precedente era vuoto in tutte le otto tabelle (`participants`, `participant_characters`, `groups`, `reservations`, `completions`, `commands`, `audit`, `_checks`), con paginazione conclusa e nessun valore troncato. Non è stato creato alcun export. Ricontrollare prima del cambio definitivo; non eliminare risorse contenenti nuovi dati non trasferiti.
-- Elimina gli export temporanei dopo la verifica. I vecchi riferimenti possono restare nella cronologia Git, ma il ramo attivo non deve più contattare endpoint aziendali.
-
-Riferimenti ufficiali: https://developers.cloudflare.com/workers/wrangler/configuration/ e https://developers.cloudflare.com/d1/wrangler-commands/.
+For a new OAuth client use `python scripts/configure_battlenet.py` locally; hidden prompts validate and upload credentials.
+Do not rotate `BNET_TOKEN_KEY` on an existing database or print secrets. The OAuth callback and current domain are unchanged.

@@ -62,6 +62,18 @@ test('past events are read-only and expired records are actually deleted',async(
 test('manual completion confirmations are shared and correctable, never automatic',async()=>{
  const s=await setup();try{const body=s.cmd({character_id:'0',dungeon_id:'a',completed:true});assert.equal((await s.call('/completion',s.users[0].credential,body)).status,200);await s.call('/completion',s.users[0].credential,body);assert.equal((await s.call('/agenda')).data.manual_completions.length,1);assert.equal((await s.call('/completion',s.users[1].credential,s.cmd({character_id:'0',dungeon_id:'a',completed:false}))).status,409);await s.call('/completion',s.users[0].credential,s.cmd({character_id:'0',dungeon_id:'a',completed:false}));assert.equal((await s.call('/agenda')).data.manual_completions.length,0);}finally{s.env.DB.close()}
 });
+
+test('explicit negative corrections persist and automatic mode removes the override safely',async()=>{
+ const s=await setup();try{
+  const command=value=>s.cmd({character_id:'0',dungeon_id:'a',completed:value});
+  await s.call('/completion',s.users[0].credential,command(true));
+  let r=await s.call('/completion',s.users[0].credential,command(false));assert.equal(r.status,200);assert.equal(r.data.manual_completions.length,0);assert.equal(r.data.completion_overrides.length,1);
+  r=await s.call('/agenda');assert.equal(r.data.completion_overrides.length,1);
+  assert.equal((await s.call('/completion',s.users[1].credential,command(null))).status,409);
+  r=await s.call('/completion',s.users[0].credential,command(null));assert.equal(r.status,200);assert.equal(r.data.completion_overrides.length,0);
+  await s.call('/completion',s.users[0].credential,command(false));r=await s.call('/completion',s.users[0].credential,command(true));assert.equal(r.data.manual_completions.length,1);assert.equal(r.data.completion_overrides.length,0);
+ }finally{s.env.DB.close()}
+});
 test('credentials are private, recovery rotates access and organizer can correct reservations',async()=>{
  const s=await setup();try{await s.propose();await s.reserve(1,'healer');const snapshot=await s.call('/agenda');assert.equal(JSON.stringify(snapshot.data).includes(s.users[1].credential),false);const rotated=await s.call('/admin/rotate',s.env.ORGANIZER_KEY,{participant_id:s.users[1].id});assert.equal(rotated.status,200);assert.equal((await s.call('/me',s.users[1].credential)).status,401);assert.equal((await s.call('/me',rotated.data.credential)).data.id,s.users[1].id);await s.call('/admin/correct',s.env.ORGANIZER_KEY,s.cmd({slot:s.slot,participant_id:s.users[1].id}));assert.equal((await s.call('/agenda')).data.groups[0].participants.length,0);}finally{s.env.DB.close()}
 });

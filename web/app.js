@@ -8,6 +8,7 @@ const LEGACY_NAMES={"Primo Soccorso":129,Forgiatura:164,Conciatura:165,Alchimia:
 const ENGLISH_CLASSES={1:"Warrior",2:"Paladin",3:"Hunter",4:"Rogue",5:"Priest",7:"Shaman",8:"Mage",9:"Warlock",11:"Druid"};
 function professionName(p){return ENGLISH_PROFESSIONS[p.id||LEGACY_NAMES[p.name]]||p.name||"Professione";}
 const state = { data:null, mapping:{version:1,players:[]}, mappingError:false, selection:null, editorOpen:false, query:"", route:"home", storageError:false };
+let inputModality='pointer',lastTouchAt=0;
 const $ = (selector) => document.querySelector(selector);
 const numeric = (value) => typeof value === "number" && Number.isFinite(value);
 const node = (tag, className, text) => {
@@ -118,6 +119,7 @@ function gameIcon(kind,id,label,fallback='?') {
   return box;
 }
 function professionIcon(p){return gameIcon('profession',p.id||LEGACY_NAMES[p.name],professionName(p),'⚒');}
+function equipmentIcon(item){const box=gameIcon('equipment',null,'Equipaggiamento','◇'),url=state.data?.item_icons?.[item.item_id]?.url;if(typeof url==='string'&&/^https:\/\/render\.worldofwarcraft\.com\/forever-eu\/icons\/56\/\d+\.jpg$/.test(url)){const img=node('img');img.src=url;img.alt='';img.width=40;img.height=40;img.loading='lazy';img.referrerPolicy='no-referrer';img.addEventListener('error',()=>img.remove(),{once:true});box.append(img);}return box;}
 function characterIcon(member){const race=member?.race,gender=member?.gender?.type?.toLowerCase();return race&&gender?gameIcon('race',`${race.id}-${gender}`,race.name||'Razza','◈'):gameIcon('class',member?.class?.id,ENGLISH_CLASSES[member?.class?.id]||'Personaggio','◈');}
 function identityIcons(member){const box=node('div','identity-icons');box.append(member.race&&member.gender?characterIcon(member):gameIcon('race',null,'Razza non disponibile','?'),gameIcon('class',member.class?.id,ENGLISH_CLASSES[member.class?.id]||'Classe','◈'));return box;}
 function classDescription(member){const spec=member.specialization;return [ENGLISH_CLASSES[member.class?.id]||member.class?.name||'Classe non disponibile',spec?.verified===true?spec.name:null].filter(Boolean).join(' · ');}
@@ -148,7 +150,7 @@ function characterDetails(member) {
   if(member.equipment?.length) {
     const list=node("ul","equipment-list");
     const slots={HEAD:"Head",NECK:"Neck",SHOULDER:"Shoulder",CHEST:"Chest",BACK:"Back",WRIST:"Wrist",HANDS:"Hands",WAIST:"Waist",LEGS:"Legs",FEET:"Feet",MAIN_HAND:"Main Hand",OFF_HAND:"Off Hand",RANGED:"Ranged",SHIRT:"Shirt",TABARD:"Tabard",FINGER_1:"Finger 1",FINGER_2:"Finger 2",TRINKET_1:"Trinket 1",TRINKET_2:"Trinket 2"};
-    for(const item of member.equipment) {const row=node("li"),body=node('div');body.append(node('small',null,slots[item.slot]||item.slot),node('strong',null,item.name&&!/^Item #/.test(item.name)?item.name:'Nome oggetto non disponibile'));if(numeric(item.item_level))body.append(node('small',null,`Livello oggetto ${item.item_level}`));row.append(gameIcon('equipment',null,'Equipaggiamento','◇'),body);list.append(row);}gear.append(list);
+    for(const item of member.equipment) {const row=node("li"),body=node('div');body.append(node('small',null,slots[item.slot]||item.slot),node('strong',null,item.name&&!/^Item #/.test(item.name)?item.name:'Nome oggetto non disponibile'));if(numeric(item.item_level))body.append(node('small',null,`Livello oggetto ${item.item_level}`));row.append(equipmentIcon(item),body);list.append(row);}gear.append(list);
   } else gear.append(node("p","muted",Array.isArray(member.equipment)&&member.freshness?.equipment?"Nessun oggetto equipaggiato rilevato.":"Equipaggiamento non disponibile dalla fonte."));
   gear.append(node("small","freshness",freshLabel(member.freshness?.equipment)));content.append(gear);
   const progress=node("section","detail-section");progress.append(node("h3",null,"Progressi osservati · ultimi 7 giorni"));
@@ -223,20 +225,20 @@ function renderProfessions() {
     const groups=professionGroups({...data,members:data.members.map(m=>({...m,[key==='primary_professions'?'secondary_professions':'primary_professions']:[]}))});
     const section=node('section','profession-category');section.append(node('h2',null,title));
     for(const group of groups){const row=node('article','profession-row'),identity=node('div','profession-identity');identity.append(professionIcon(group),node('h3',null,group.name));row.append(identity);const top=node('div','profession-top');
-      for(const person of group.people.slice(0,3)){const member=data.members.find(m=>String(m.id)===person.id),entry=node('div','profession-person');const button=action('',()=>{const open=button.getAttribute('aria-expanded')!=='true';button.setAttribute('aria-expanded',String(open));});button.className='character-peek';button.setAttribute('aria-label',`${person.name} · ${score(person)} · ${freshLabel(person.observed_at)}`);button.setAttribute('aria-expanded','false');const tooltip=node('span','character-tooltip',person.name);button.append(characterIcon(member),tooltip);entry.append(button,node('strong','skill-score',score(person)),node('small','freshness',freshLabel(person.observed_at)));top.append(entry);}
+      for(const person of group.people.slice(0,3)){const member=data.members.find(m=>String(m.id)===person.id),entry=node('div','profession-person');const button=characterPeek(member,`${person.name} \u00b7 ${score(person)} \u00b7 ${freshLabel(person.observed_at)}`);entry.append(button,node('strong','skill-score',score(person)),node('small','freshness',freshLabel(person.observed_at)));top.append(entry);}
       row.append(top);section.append(row);
     }if(!groups.length)section.append(empty('Punteggi non ancora disponibili.'));target.append(section);
   }
 }
 
 const ROUTE_LABELS={home:'Casa',characters:'Il mio piggì',news:'Cosa combiniamo',guild:'I ragazzi',professions:'Professioni',dungeons:'Istanzie',calendar:'Quando?',auction:'Smazzi',account:'Account Battle.net'};
-function renderHeader(){const entry=$('#bnet-entry'),signed=ACCOUNT_MODE&&shared.me;entry.textContent=signed?shared.me.display_name:'Connettiti a Battle.net';if(signed){entry.setAttribute('aria-expanded',String(!$('#account-dropdown').hidden));entry.setAttribute('aria-controls','account-dropdown');}else{entry.removeAttribute('aria-expanded');entry.removeAttribute('aria-controls');$('#account-dropdown').hidden=true;}}
-function setSidebar(open){$('#main-navigation').hidden=!open;$('.app-layout').classList.toggle('sidebar-collapsed',!open);$('#sidebar-toggle').setAttribute('aria-expanded',String(open));$('#sidebar-toggle').setAttribute('aria-label',`${open?'Chiudi':'Apri'} La tua gilda`);}
+function renderHeader(){const entry=$('#bnet-entry'),signed=ACCOUNT_MODE&&shared.me;entry.textContent=signed?shared.me.display_name:'Connettiti a Battle.net';entry.title=entry.textContent;if(signed){entry.setAttribute('aria-expanded',String(!$('#account-dropdown').hidden));entry.setAttribute('aria-controls','account-dropdown');}else{entry.removeAttribute('aria-expanded');entry.removeAttribute('aria-controls');$('#account-dropdown').hidden=true;}}
+function setSidebar(open,{restoreFocus=false,focusMenu=false}={}){const nav=$('#main-navigation'),mobile=matchMedia('(max-width:700px)').matches;nav.hidden=!open;$('.app-layout').classList.toggle('sidebar-collapsed',!open);$('#sidebar-toggle').setAttribute('aria-expanded',String(open));$('#sidebar-toggle').setAttribute('aria-label',`${open?'Chiudi':'Apri'} La tua gilda · ${ROUTE_LABELS[state.route]}`);$('#navigation-backdrop').hidden=!open||!mobile;$('#content').inert=open&&mobile;if(open&&focusMenu)(nav.querySelector('[aria-current=page]')||nav.querySelector('a'))?.focus();if(!open&&restoreFocus)$('#sidebar-toggle').focus({preventScroll:true});}
 const shared={catalog:null,url:null,snapshot:null,me:null,credential:null,error:"",busy:false,pending:new Map(),authMode:ACCOUNT_MODE?'battlenet':'legacy',loginOutcome:null};
 const INVITE_KEY="guildbase.participant.session.v1";
 const auction={owner:null,ids:[],favorites:[],results:[],sequence:0,loading:false,searching:false,hasSearch:false,query:'',error:'',favoriteError:'',favoriteErrorId:null,favoriteVersion:0,searchStatus:'',pending:new Set()};
 const auctionIcons={queue:[],running:false};
-function formatCopper(value){if(!Number.isSafeInteger(value)||value<0)return 'Prezzo non disponibile';const parts=[],gold=Math.floor(value/10000),silver=Math.floor(value%10000/100),copper=value%100;if(gold)parts.push(gold+' oro');if(silver)parts.push(silver+' argento');if(copper||!parts.length)parts.push(copper+' rame');return parts.join(' ');}
+function formatCopper(value){if(!Number.isSafeInteger(value)||value<0)return 'Prezzo non disponibile';const parts=[],gold=Math.floor(value/10000),silver=Math.floor(value%10000/100),copper=value%100;if(gold)parts.push(gold+' gold');if(silver)parts.push(silver+' silver');if(copper||!parts.length)parts.push(copper+' copper');return parts.join(' ');}
 function auctionSnapshot(value){return new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(new Date(value));}
 function resetAuction(){auction.owner=null;auction.sequence++;auction.ids=[];auction.favorites=[];auction.results=[];auction.error='';auction.favoriteError='';auction.searchStatus='';auction.loading=false;auction.searching=false;auction.hasSearch=false;auction.query='';auction.favoriteVersion++;auction.pending.clear();if(typeof document!=='undefined')$('#auction-search').value='';}
 async function pumpAuctionIcons(){
@@ -258,7 +260,7 @@ function renderAuction(){
   if(item.has_icon!==false){const img=node('img');img.alt='';img.width=48;img.height=48;img.hidden=true;img.referrerPolicy='no-referrer';icon.append(img);auctionIcons.queue.push({img,placeholder,id:item.id});}
   const body=node('div','auction-item-body');body.append(node('h3',null,item.name),node('small','muted','ID '+item.id));
   if(item.kind==='empty')body.append(node('p','auction-price',item.stale?'Ultima disponibilità nota: nessuna inserzione.':'Nessuna inserzione nella rilevazione della fonte.'));
-  else{if(item.stale&&item.observed_at)body.append(node('p','availability','Ultimo prezzo noto'));body.append(node('p','auction-price',formatCopper(item.copper)),node('small','muted','Acquisto immediato per unità'));if(item.from_cache&&item.kind==='listed'&&!item.stale)body.append(node('small','freshness','Prezzo dalla cache condivisa'));}
+  else{if(item.stale&&item.observed_at)body.append(node('p','availability','Ultimo prezzo noto'));const price=node('p','auction-price',formatCopper(item.copper));price.setAttribute('aria-label',formatCopper(item.copper)+' per oggetto');body.append(price);if(item.from_cache&&item.kind==='listed'&&!item.stale)body.append(node('small','freshness','Prezzo dalla cache condivisa'));}
   body.append(node('p','muted',item.quantity===null||item.quantity===undefined?'Quantità non disponibile':'In vendita: '+item.quantity),node('small','freshness',item.observed_at?'Rilevato il '+auctionSnapshot(item.observed_at):'Rilevazione della fonte non disponibile'));
   if(item.lookup_failed)body.append(node('p','availability','Fonte temporaneamente non disponibile. Riprova tra poco.'));
   const saved=auction.ids.includes(item.id),button=action(saved?'★':'☆',()=>saveAuctionFavorite(item,!saved));button.classList.add('favorite-star');button.dataset.auctionToggle=String(item.id);button.setAttribute('aria-label',(saved?'Rimuovi dai preferiti: ':'Salva nei preferiti: ')+item.name);button.title=saved?'Salvato nei preferiti':'Salva nei preferiti';button.setAttribute('aria-pressed',String(saved));button.disabled=auction.pending.has(item.id);
@@ -303,18 +305,28 @@ async function saveAuctionFavorite(item,saved){
  finally{auction.pending.delete(item.id);const restore=document.activeElement===document.body;renderAuction();if(restore&&shared.me?.account_id===owner)(document.querySelector('[data-auction-toggle="'+item.id+'"]')||$('#auction-refresh')).focus({preventScroll:true});}
 }
 
-function recommendedDungeons(catalog,main){return (catalog?.dungeons||[]).filter(d=>main&&numeric(main.level)&&numeric(d.recommended_min)&&numeric(d.recommended_max)&&main.level>=d.recommended_min&&main.level<=d.recommended_max);}
+function recommendedDungeons(catalog,main,manual=[],overrides=[]){return filterDungeons(catalog,main,manual,{},overrides);}
 function verifiedRange(d){return numeric(d.recommended_min)&&numeric(d.recommended_max)&&d.recommended_min<=d.recommended_max;}
-function fullCompletion(completions,characterId,dungeonId){return (completions||[]).some(c=>String(c.character_id)===String(characterId)&&c.dungeon_id===dungeonId);}
-function filterDungeons(catalog,member,completions,{completion='missing',range='mine'}={}){
+function completionState(member,dungeon,manual=[],overrides=[]){
+ const match=c=>String(c.character_id)===String(member?.id)&&c.dungeon_id===dungeon?.id;
+ if(overrides.some(match))return {completed:false,provenance:'Escluso manualmente'};
+ if(manual.some(match))return {completed:true,provenance:'Confermato manualmente'};
+ const rules=(dungeon?.final_encounters||[]).filter(r=>r.verified===true);
+ const evidence=(member?.dungeon_evidence||[]).filter(e=>e.dungeon_id===dungeon?.id&&e.kind==='boss_statistic'&&Number.isSafeInteger(e.count)&&e.count>=0&&rules.some(r=>r.statistic_id===e.statistic_id&&r.statistic_name===e.name));
+ const positive=evidence.find(e=>e.count>0);
+ if(positive)return {completed:true,provenance:'Boss finale sconfitto',observed_at:positive.observed_at,statistic_id:positive.statistic_id};
+ return evidence.length?{completed:false,provenance:'Nessuna sconfitta del boss finale rilevata'}:{completed:null,provenance:'Statistiche non disponibili: completamento sconosciuto'};
+}
+function fullCompletion(completions,characterId,dungeonId){const member=state.data?.members.find(m=>String(m.id)===String(characterId))||{id:characterId},dungeon=shared.catalog?.dungeons.find(d=>d.id===dungeonId)||{id:dungeonId};return completionState(member,dungeon,completions,shared.snapshot?.completion_overrides||[]).completed===true;}
+function filterDungeons(catalog,member,completions,{completion='missing',range='mine'}={},overrides=[]){
  return (catalog?.dungeons||[]).filter(d=>{
-  if(completion!=='all'&&(!member||fullCompletion(completions,member.id,d.id)!==(completion==='completed')))return false;
+  if(completion!=='all'&&(!member||(completionState(member,d,completions,overrides).completed===true)!==(completion==='completed')))return false;
   if(range==='all')return true;if(range==='unknown')return !verifiedRange(d);if(!verifiedRange(d))return false;
   if(range==='mine')return numeric(member?.level)&&member.level>=d.recommended_min&&member.level<=d.recommended_max;
   const start=Number(range);return Number.isFinite(start)&&d.recommended_max>=start&&d.recommended_min<start+10;
  });
 }
-function completionPeople(d,members,completions){return {completed:members.filter(m=>fullCompletion(completions,m.id,d.id)).sort(nameOrder),missing:members.filter(m=>verifiedRange(d)&&numeric(m.level)&&m.level>=d.recommended_min&&m.level<=d.recommended_max&&!fullCompletion(completions,m.id,d.id)).sort(nameOrder)};}
+function completionPeople(d,members,completions,overrides=[]){return {completed:members.filter(m=>completionState(m,d,completions,overrides).completed===true).sort(nameOrder),missing:members.filter(m=>verifiedRange(d)&&numeric(m.level)&&m.level>=d.recommended_min&&m.level<=d.recommended_max&&completionState(m,d,completions,overrides).completed!==true).sort(nameOrder)};}
 function nextRomeMidnight(now=new Date()){
  const day=romeDay(now);let low=now.getTime(),high=low+26*3600000;
  while(high-low>1){const mid=Math.floor((low+high)/2);if(romeDay(mid)===day)low=mid;else high=mid;}return high;
@@ -352,7 +364,7 @@ async function mutateShared(path,body,button,feedback=$("#shared-message")){
   const key=JSON.stringify([path,body]);let command=shared.pending.get(key);
   if(!command){command={...body,request_id:crypto.randomUUID()};shared.pending.set(key,command);}
   shared.busy=true;button.disabled=true;feedback.textContent="Salvataggio condiviso in corso…";sharedStatus();
-  try{shared.snapshot=await api(path,command);shared.pending.delete(key);shared.error="";await refreshQuota();if(path==='/completion'){dungeonView.notice=body.completed?'Completamento confermato. Elenco aggiornato.':'Conferma rimossa. Elenco aggiornato.';delete dungeonView.errors[body.dungeon_id];}if($("#shared-dialog").open)$("#shared-dialog").close();return true;}
+  try{shared.snapshot=await api(path,command);shared.pending.delete(key);shared.error="";await refreshQuota();if(path==='/completion'){dungeonView.notice=body.completed===null?'Rilevamento automatico ripristinato. Elenco aggiornato.':body.completed?'Completamento confermato. Elenco aggiornato.':'Conferma rimossa. Completamento escluso manualmente. Elenco aggiornato.';delete dungeonView.errors[body.dungeon_id];}if($("#shared-dialog").open)$("#shared-dialog").close();return true;}
   catch(error){shared.error=error.message;feedback.textContent=error.message;if(path==='/completion')dungeonView.errors[body.dungeon_id]=error.message;return false;}
   finally{shared.busy=false;button.disabled=false;renderCalendar();if(path==='/completion')renderDungeons();}
 }
@@ -369,7 +381,9 @@ function connectDialog(){
 }
 const dungeonView={completion:'missing',range:'mine',expanded:new Set(),errors:{},notice:''};
 function showAllDungeons(){dungeonView.completion='all';dungeonView.range='all';renderDungeons();}
-function characterPeek(member){const button=action('',()=>button.setAttribute('aria-expanded',String(button.getAttribute('aria-expanded')!=='true')));button.className='character-peek';button.setAttribute('aria-label',member.name);button.setAttribute('aria-expanded','false');button.append(characterIcon(member),node('span','character-tooltip',member.name));return button;}
+function dismissPeeks(){for(const b of document.querySelectorAll('.character-peek')){b.setAttribute('aria-expanded','false');b.dataset.peekVisible='false';b.dataset.dismissed='true';}}
+function characterPeek(member,label=member.name,tooltipText=member.name){const button=action('',()=>{const was=button.getAttribute('aria-expanded')==='true';dismissPeeks();if(!was){button.setAttribute('aria-expanded','true');button.dataset.dismissed='false';}});button.className='character-peek';button.setAttribute('aria-label',label);button.setAttribute('aria-expanded','false');button.append(characterIcon(member),node('span','character-tooltip',tooltipText));button.addEventListener('pointerenter',event=>{if(event.pointerType==='mouse'&&Date.now()-lastTouchAt>1000&&matchMedia('(hover:hover)').matches&&button.dataset.dismissed!=='true')button.dataset.peekVisible='true';});button.addEventListener('pointerleave',()=>{button.dataset.peekVisible='false';button.dataset.dismissed='false';});button.addEventListener('focus',()=>{if(inputModality==='keyboard'){button.dataset.dismissed='false';button.dataset.peekVisible='true';}});button.addEventListener('blur',()=>{button.dataset.peekVisible='false';button.setAttribute('aria-expanded','false');});return button;}
+
 function renderDungeons(){
  const list=$('#dungeon-list'),intro=$('#dungeon-recommendation'),sources=$('#catalog-sources');list.replaceChildren();intro.replaceChildren();sources.replaceChildren();$('#dungeon-feedback').textContent=dungeonView.notice;
  if(!shared.catalog){list.append(empty('Catalogo non disponibile. Ricarica la pagina tra poco.'));return;}
@@ -379,8 +393,8 @@ function renderDungeons(){
  if(!main&&dungeonView.completion!=='all'&&dungeonView.range!=='mine')intro.append(empty('Seleziona un personaggio per filtrare i completamenti.',action('Mostra tutto il catalogo',showAllDungeons)));
  if(shared.error)intro.append(node('p','availability','Conferme non aggiornate: mostriamo gli ultimi dati ricevuti.'));
  if(!shared.snapshot&&dungeonView.completion!=='all'){list.append(empty(shared.error||'Caricamento delle conferme condivise...'));return;}
- const confirmations=shared.snapshot?.manual_completions||[],recommended=new Set(filterDungeons(shared.catalog,main,confirmations).map(d=>d.id));
- const results=filterDungeons(shared.catalog,main,confirmations,dungeonView).sort((a,b)=>(a.recommended_min??999)-(b.recommended_min??999)||a.name.localeCompare(b.name,'en'));
+ const confirmations=shared.snapshot?.manual_completions||[],recommended=new Set(filterDungeons(shared.catalog,main,confirmations,{},shared.snapshot?.completion_overrides||[]).map(d=>d.id));
+ const results=filterDungeons(shared.catalog,main,confirmations,dungeonView,shared.snapshot?.completion_overrides||[]).sort((a,b)=>(a.recommended_min??999)-(b.recommended_min??999)||a.name.localeCompare(b.name,'en'));
  for(const d of results){const card=node('article',`dungeon-card${recommended.has(d.id)?' recommended':''}`);card.dataset.dungeonId=d.id;const top=node('div','dungeon-summary'),identity=node('div'),level=node('div','dungeon-level');identity.append(node('h2',null,d.name),node('p','muted',d.zone||'Zona non disponibile'));level.append(node('small',null,'LVL'),node('strong',null,verifiedRange(d)?`${d.recommended_min}\u2013${d.recommended_max}`:'Fascia sconosciuta'));top.append(identity,level);card.append(top);
   const open=dungeonView.expanded.has(d.id),button=action('Dettagli',()=>{if(dungeonView.expanded.has(d.id))dungeonView.expanded.delete(d.id);else dungeonView.expanded.add(d.id);renderDungeons();document.querySelector(`[data-dungeon-id="${d.id}"] > button`)?.focus();});button.setAttribute('aria-label',`Dettagli di ${d.name}`);button.setAttribute('aria-expanded',String(open));button.setAttribute('aria-controls','dungeon-details-'+d.id);card.append(button);
   const details=node('div','dungeon-details');details.id='dungeon-details-'+d.id;details.hidden=!open;if(open)details.append(dungeonDetails(d));card.append(details);list.append(card);
@@ -389,18 +403,18 @@ function renderDungeons(){
  sources.append(node('p','muted',shared.catalog.notes));for(const source of Object.values(shared.catalog.sources)){const p=node('p'),a=node('a',null,source.title);a.href=source.url;a.target='_blank';a.rel='noopener';p.append(a,node('small','freshness',`Verificato il ${source.checked_at}`));sources.append(p);}
 }
 function dungeonDetails(d){
- const content=node('div'),completions=shared.snapshot?.manual_completions||[];
- const all=completionPeople(d,state.data.members,completions),visible=completionPeople(d,guildDisplayData().members,completions);
- for(const [title,people] of [['Completed',all.completed],['Missing',visible.missing]]){const section=node('section','dungeon-people');section.append(node('h3',null,title));if(!shared.snapshot)section.append(node('p','muted','Conferme non disponibili.'));else if(!people.length)section.append(node('p','muted',title==='Missing'&&!verifiedRange(d)?'Fascia sconosciuta: idoneit\u00e0 non determinabile.':title==='Completed'?'Nessun completamento confermato.':'Nessun personaggio idoneo senza conferma.'));else{const icons=node('div','completion-icons');for(const m of people)icons.append(characterPeek(m));section.append(icons);}content.append(section);}
+ const content=node('div'),completions=shared.snapshot?.manual_completions||[];content.append(node('p','muted','Missing include chi non ha un completamento verificato: le statistiche mancanti restano sconosciute. Gli orari indicano osservazioni, non la data della run.'));
+ const all=completionPeople(d,state.data.members,completions,shared.snapshot?.completion_overrides||[]),visible=completionPeople(d,guildDisplayData().members,completions,shared.snapshot?.completion_overrides||[]);
+ for(const [title,people] of [['Completed',all.completed],['Missing',visible.missing]]){const section=node('section','dungeon-people');section.append(node('h3',null,title));if(!shared.snapshot)section.append(node('p','muted','Conferme non disponibili.'));else if(!people.length)section.append(node('p','muted',title==='Missing'&&!verifiedRange(d)?'Fascia sconosciuta: idoneit\u00e0 non determinabile.':title==='Completed'?'Nessun completamento confermato.':'Nessun personaggio idoneo senza conferma.'));else{const icons=node('div','completion-icons');for(const m of people){const proof=completionState(m,d,completions,shared.snapshot?.completion_overrides||[]);const label=`${m.name} \u00b7 ${proof.provenance}${proof.observed_at?' \u00b7 osservato il '+formatDate(proof.observed_at):''}`;icons.append(characterPeek(m,label,label));}section.append(icons);}content.append(section);}
  const source=shared.catalog.sources[d.range_source||d.source];if(source){const a=node('a','range-source','Fonte della fascia consigliata');a.href=source.url;a.target='_blank';a.rel='noopener';content.append(a);}
  if(d.wowhead_url){const a=node('a','button quiet','More details');a.href=d.wowhead_url;a.target='_blank';a.rel='noopener';content.append(a);}
  if(!shared.me){content.append(action('Accedi con Battle.net per confermare',connectDialog));return content;}
  const members=ownSelected();if(!members.length){content.append(empty('Scegli un personaggio verificato del tuo account.',action('Cambia personaggio',()=>openEditor())));return content;}
- const form=node('form','shared-form'),character=field(form,'Personaggio selezionato',selectOptions(members.map(m=>[String(m.id),m.name]))),mode=field(form,'Conferma o correzione',selectOptions([['true','Confermo il completamento'],['false','Rimuovi la mia conferma']]));if(fullCompletion(completions,members[0].id,d.id))mode.value='false';
- const button=node('button','button primary','Salva conferma condivisa'),feedback=node('p','availability');feedback.setAttribute('role','status');feedback.textContent=dungeonView.errors[d.id]||'';button.type='submit';form.append(button,feedback);form.addEventListener('submit',async event=>{event.preventDefault();delete dungeonView.errors[d.id];await mutateShared('/completion',{dungeon_id:d.id,character_id:character.value,completed:mode.value==='true'},button,feedback);});content.append(form);return content;
+ const form=node('form','shared-form'),character=field(form,'Personaggio selezionato',selectOptions(members.map(m=>[String(m.id),m.name]))),mode=field(form,'Conferma o correzione',selectOptions([['true','Confermo il completamento'],['false','Correggi: non completato'],['auto','Ripristina rilevamento automatico']]));if(fullCompletion(completions,members[0].id,d.id))mode.value='false';if((shared.snapshot?.completion_overrides||[]).some(c=>c.dungeon_id===d.id&&String(c.character_id)===String(members[0].id)))mode.value='auto';form.append(node('p','muted','La correzione manuale prevale sulle scansioni successive, finché non ripristini il rilevamento automatico.'));
+ const button=node('button','button primary','Salva conferma condivisa'),feedback=node('p','availability');feedback.setAttribute('role','status');feedback.textContent=dungeonView.errors[d.id]||'';button.type='submit';form.append(button,feedback);form.addEventListener('submit',async event=>{event.preventDefault();delete dungeonView.errors[d.id];await mutateShared('/completion',{dungeon_id:d.id,character_id:character.value,completed:mode.value==='auto'?null:mode.value==='true'},button,feedback);});content.append(form);return content;
 }
 function roleLabel(role){return {tank:"Tank",healer:"Healer",dps:"DPS"}[role]||role;}
-function quotaText(quota){return `${quota.used} proposte su ${quota.limit} negli ultimi ${quota.window_days} giorni${quota.scope==='account'?' per questo account Battle.net':' per tutta la gilda'} · ${quota.remaining} disponibili.${quota.next_available_at?' Nuova disponibilità dal '+formatDate(quota.next_available_at)+'.':''}`;}
+function quotaText(quota){return `Proposte questa settimana · ${quota.used}/${quota.limit} · ${quota.remaining} disponibili. Per account Battle.net · riparte lunedì alle 00:00${quota.week_end?' ('+formatDate(quota.week_end)+')':''}.`;}
 async function refreshQuota(){if(!ACCOUNT_MODE||!shared.me)return;try{const current=await api('/account/session');if(current.authenticated&&current.account_id===shared.me.account_id)shared.me.proposal_quota=current.proposal_quota;else if(!current.authenticated)shared.me=null;}catch(_){} }
 function beginLogin(){if(!shared.url){navigate('account');return;}location.assign(shared.url+(ACCOUNT_MODE?'/auth/login':'/auth/entry'));}
 async function persistPersonal(next){
@@ -508,7 +522,7 @@ function route() {
   if(view==="auction"&&state.data)openAuction();
   if(view==="professions"&&state.data)renderProfessions();
   document.title=`${ROUTE_LABELS[view]} · Il Magazzino`;$("#view-"+view).append($("#source-status"));renderHeader();
-  $("#content").focus({preventScroll:true});window.scrollTo(0,0);
+  $("#current-view-label").textContent=ROUTE_LABELS[view];$("#sidebar-toggle").setAttribute("aria-label",`${$("#main-navigation").hidden?'Apri':'Chiudi'} La tua gilda \u00b7 ${ROUTE_LABELS[view]}`);if(inputModality==='keyboard'){$("#content").tabIndex=-1;$("#content").focus({preventScroll:true});}else{$("#content").removeAttribute('tabindex');if(document.activeElement===$("#content"))$("#content").blur();}window.scrollTo(0,0);
 }
 function navigate(view) {
   if(location.hash!==`#${view}`)history.pushState(null,"",`#${view}`);
@@ -528,12 +542,18 @@ async function start() {
   } catch(_){$("#source-status").dataset.status="error";$("#source-status").textContent="Impossibile caricare i dati. Ricarica la pagina tra poco.";}
 }
 if(typeof document!=="undefined") {
+  $('.skip-link').addEventListener('click',event=>{event.preventDefault();inputModality='keyboard';$('#content').tabIndex=-1;$('#content').focus({preventScroll:true});$('#content').scrollIntoView({block:'start'});});
+  document.addEventListener('pointerdown',event=>{inputModality='pointer';$('#content').removeAttribute('tabindex');if(document.activeElement===$('#content'))$('#content').blur();if(event.pointerType==='touch')lastTouchAt=Date.now();if(!event.target.closest('.character-peek'))dismissPeeks();if(matchMedia('(max-width:700px)').matches&&!$('#main-navigation').hidden&&!event.target.closest('#main-navigation,#sidebar-toggle'))setSidebar(false);},{capture:true});
+  document.addEventListener('keydown',event=>{if(['Tab','Enter',' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key))inputModality='keyboard';if(event.key==='Escape'){dismissPeeks();if(matchMedia('(max-width:700px)').matches&&!$('#main-navigation').hidden)setSidebar(false,{restoreFocus:true});}},{capture:true});
+  function headerGeometry(){document.documentElement.style.setProperty('--header-height',$('.site-header').getBoundingClientRect().height+'px');document.documentElement.style.setProperty('--usable-height',(window.visualViewport?.height||innerHeight)+'px');}
+  if(typeof ResizeObserver!=='undefined')new ResizeObserver(headerGeometry).observe($('.site-header'));window.addEventListener('resize',headerGeometry);window.visualViewport?.addEventListener('resize',headerGeometry);headerGeometry();
+  matchMedia('(max-width:700px)').addEventListener('change',event=>setSidebar(!event.matches));
   $('#bnet-entry').addEventListener('click',event=>{event.preventDefault();if(ACCOUNT_MODE&&shared.me){$('#account-dropdown').hidden=!$('#account-dropdown').hidden;renderHeader();}else beginLogin();});
   $('#header-logout').addEventListener('click',()=>logoutAccount(false,'#header-account-message'));
   document.addEventListener('click',event=>{if(!event.target.closest('.account-menu')){$('#account-dropdown').hidden=true;renderHeader();}});
   document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!$('#account-dropdown').hidden){$('#account-dropdown').hidden=true;renderHeader();$('#bnet-entry').focus();}});
   let sidebarOpen=!matchMedia('(max-width:700px)').matches;try{const saved=localStorage.getItem('magaz.sidebar');if(saved!==null)sidebarOpen=saved==='open';}catch(_){}setSidebar(sidebarOpen);
-  $('#sidebar-toggle').addEventListener('click',()=>{sidebarOpen=$('#main-navigation').hidden;setSidebar(sidebarOpen);try{localStorage.setItem('magaz.sidebar',sidebarOpen?'open':'closed')}catch(_){}});
+  $('#sidebar-toggle').addEventListener('click',()=>{sidebarOpen=$('#main-navigation').hidden;setSidebar(sidebarOpen,{focusMenu:inputModality==='keyboard',restoreFocus:!sidebarOpen&&inputModality==='keyboard'});try{localStorage.setItem('magaz.sidebar',sidebarOpen?'open':'closed')}catch(_){}});
   $("#refresh-agenda").addEventListener("click",refreshAgenda);
   $('#dungeon-completion').addEventListener('change',event=>{dungeonView.completion=event.target.value;dungeonView.notice='';renderDungeons();});
   $('#dungeon-range').addEventListener('change',event=>{dungeonView.range=event.target.value;dungeonView.notice='';renderDungeons();});
@@ -542,7 +562,7 @@ if(typeof document!=="undefined") {
   window.addEventListener("hashchange",route);
   window.addEventListener("popstate",route);
   for(const link of document.querySelectorAll('[data-route],.brand a'))link.addEventListener("click",event=>{
-    event.preventDefault();navigate(link.dataset.route||"home");if(matchMedia('(max-width:700px)').matches)setSidebar(false);
+    event.preventDefault();if(matchMedia('(max-width:700px)').matches)setSidebar(false);navigate(link.dataset.route||"home");
   });
   $("#edit-selection").addEventListener("click",()=>{if(state.data)openEditor();});
   $("#cancel-selection").addEventListener("click",()=>{state.editorOpen=false;renderPersonal();$("#edit-selection").focus();});
@@ -563,7 +583,7 @@ if(typeof document!=="undefined"){
  function theme(){const dark=(override||(media.matches?'dark':'light'))==='dark';document.documentElement.dataset.theme=dark?'dark':'light';button.textContent=dark?'☀':'☾';button.setAttribute('aria-label',dark?'Attiva tema chiaro':'Attiva tema scuro');button.setAttribute('aria-pressed',String(dark));document.querySelector('meta[name=theme-color]').content=dark?'#090b09':'#f6f1e5';}
  button.addEventListener('click',()=>{override=document.documentElement.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('magaz.theme',override)}catch(_){}theme()});media.addEventListener('change',theme);theme();
 }
-if(typeof module!=="undefined")module.exports={romeDay,todayChanges,readSelection,saveSelection,personalMembers,personalMain,professionGroups,playerGroups,gainEvents,recommendedDungeons,displayedData,formatCopper,reliableXP,verifiedRange,fullCompletion,filterDungeons,completionPeople,nextRomeMidnight,visibleCalendarSlots};
+if(typeof module!=="undefined")module.exports={romeDay,todayChanges,readSelection,saveSelection,personalMembers,personalMain,professionGroups,playerGroups,gainEvents,recommendedDungeons,displayedData,formatCopper,reliableXP,verifiedRange,completionState,fullCompletion,filterDungeons,completionPeople,nextRomeMidnight,visibleCalendarSlots};
 
 if(typeof document!=='undefined'){
  $('#auction-refresh').addEventListener('click',refreshAuction);

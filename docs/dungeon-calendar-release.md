@@ -1,3 +1,5 @@
+> Historical release audit. Current production behavior and setup: [MAGAZ v1 release](v1-release.md) and [README](../README.md). Weekly quotas and verified final-boss inference supersede the former rolling/manual-only rules.
+
 # Istanzie / Quando? — December 2026
 
 ## Catalog audit

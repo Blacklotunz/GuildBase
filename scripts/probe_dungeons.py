@@ -17,6 +17,15 @@ def main():
     except Exception:
         raise SystemExit('Authentication failed; no credentials logged')
     observations = []
+    if os.environ.get('PROBE_DATASET') == 'item-media':
+        for item_id in (4326, 5193, 271098, 273025, 273805, 273825, 7048):
+            endpoint = f'/data/wow/media/item/{item_id}'
+            response = client.get(endpoint, 'static-forever-eu', 'en_US')
+            observations.append({'item_id': item_id, 'endpoint': endpoint, 'http_status': response.status,
+                                 'data': response.data})
+        write_json(Path('state/dungeon-probe.json'), {'observations': observations})
+        print('Item media probe complete; public game assets retained for one day.')
+        return
     if os.environ.get('PROBE_DATASET') == 'character-fields':
         for slug in ('muriz-zone', 'wazza-gana'):
             for suffix in ('', '/equipment'):

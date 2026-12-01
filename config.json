@@ -10,6 +10,6 @@
   "retention_days": 30,
   "event_days": 7,
   "request_timeout_seconds": 20,
-  "roster_partial_ratio": 0.75
+  "roster_partial_ratio": 0.75,
+  "item_media_max_requests": 256
 }
-

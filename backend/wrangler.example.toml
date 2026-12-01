@@ -11,7 +11,7 @@ CATALOG_URL = "https://mbarisione.github.io/GuildBase/data/dungeons.json"
 LEGACY_AUTH_ENABLED = "false"
 ORGANIZERS_ENABLED = "false"
 PROPOSAL_LIMIT = "6"
-PROPOSAL_WINDOW_DAYS = "14"
+PROPOSAL_PERIOD = "calendar_week"
 PROPOSAL_LIMIT_SCOPE = "account"
 
 [assets]

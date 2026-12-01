@@ -16,6 +16,7 @@ import math
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -310,7 +311,7 @@ def valid_statistics(payload: dict) -> bool:
 
 
 def dungeon_statistics(payload: dict, observed_at: str) -> list[dict]:
-    """Strictly mapped boss evidence; never claim a complete character run."""
+    """Strictly mapped final-encounter counts, including explicit zero observations."""
     catalog = read_json(ROOT / 'dungeons.json', {'dungeons': []})
     mapping = {d['statistic_id']: d for d in catalog['dungeons'] if d.get('statistic_id')}
     evidence = {}
@@ -320,7 +321,7 @@ def dungeon_statistics(payload: dict, observed_at: str) -> list[dict]:
             count = item.get('quantity')
             if (dungeon and item.get('name') == dungeon['statistic_name']
                     and isinstance(count, (int, float)) and not isinstance(count, bool)
-                    and math.isfinite(count) and count > 0):
+                    and math.isfinite(count) and count >= 0 and count == int(count)):
                 timestamp = item.get('last_updated_timestamp')
                 try:
                     updated = iso(datetime.fromtimestamp(timestamp / 1000, timezone.utc)) if timestamp else None
@@ -412,8 +413,52 @@ def merge_member(
     state["members"][incoming["id"]] = member
 
 
+def valid_item_icon(value: Any) -> bool:
+    return isinstance(value, str) and bool(re.fullmatch(r'https://render\.worldofwarcraft\.com/forever-eu/icons/56/[0-9]+\.jpg', value))
+
+
+def refresh_item_media(state, client, now, max_requests, requests):
+    """Optional shared item cache: bounded work during collection, never per page view."""
+    cache = state.setdefault('item_media', {})
+    ids = sorted({item['item_id'] for m in state['members'].values() for item in m.get('equipment', [])})
+    started, attempted = time.monotonic(), 0
+    previous_timeout = getattr(client, 'timeout', None)
+    if previous_timeout is not None:
+        client.timeout = min(previous_timeout, 5)
+    try:
+        for item_id in ids:
+            old = cache.get(str(item_id), {})
+            checked = parse_time(old.get('checked_at'))
+            if checked and (now - checked).total_seconds() < (86400 if old.get('failed') else 7 * 86400):
+                continue
+            if attempted >= max_requests or time.monotonic() - started > 90:
+                break
+            attempted += 1
+            path = f'/data/wow/media/item/{item_id}'
+            try:
+                response = client.get(path, 'static-forever-eu', 'en_US')
+            except Exception:
+                # Optional media must not prevent a usable roster publication.
+                response = ApiResult(False, 0, None, {}, 'Item icon unavailable')
+            data = response.data if isinstance(response.data, dict) else {}
+            assets = data.get('assets')
+            url = next((a.get('value') for a in assets if isinstance(a, dict) and a.get('key') == 'icon' and valid_item_icon(a.get('value'))), None) if isinstance(assets, list) else None
+            valid = response.ok and data.get('id') == item_id and url is not None
+            cache[str(item_id)] = ({'url': url, 'observed_at': iso(now)} if valid else old) | {'checked_at': iso(now), 'failed': not valid}
+            requests.append({'slug': None, 'dataset': 'item_media', 'endpoint': path, 'http_status': response.status or None,
+                             'outcome': 'ok' if valid else 'optional_unavailable',
+                             'error': None if valid else 'Item icon unavailable', 'observed_at': iso(now)})
+            if response.status in (401, 403, 429, 500, 502, 503, 504):
+                break
+    finally:
+        if previous_timeout is not None:
+            client.timeout = previous_timeout
+
+
 def prune_state(state: dict[str, Any], now: datetime, retention_days: int) -> None:
     cutoff = now - timedelta(days=retention_days)
+    state['item_media'] = {key: value for key, value in state.get('item_media', {}).items()
+                           if (parse_time(value.get('observed_at') or value.get('checked_at')) or cutoff) >= cutoff}
     state["events"] = [
         event for event in state["events"]
         if (parse_time(event.get("observed_at")) or cutoff) >= cutoff
@@ -503,6 +548,9 @@ def public_projection(
         "history": {"has_comparison": any(m.get("has_comparison") for m in state["members"].values())
                     or len([s for s in state["scans"] if s.get("status") in {"ok", "partial"} and s.get("members_received")]) > 1},
         "members": members,
+        "item_icons": {key: {'url': value['url'], 'observed_at': value['observed_at']}
+                       for key, value in state.get('item_media', {}).items()
+                       if valid_item_icon(value.get('url')) and any(str(i['item_id']) == key for m in members for i in m['equipment'])},
         "retention_days": config["retention_days"],
     }
 
@@ -623,6 +671,8 @@ def collect(
             state["last_success_at"] = observed_at
             message = "Scansione parziale: aggiornati solo i campi validi; gli altri sono stati conservati."
 
+    if roster_data and config.get('item_media_max_requests', 0):
+        refresh_item_media(state, client, now, config['item_media_max_requests'], requests)
     state["scans"].append(
         {"timestamp": observed_at, "source": SOURCE, "status": status,
          "members_received": len(roster_data), "requests": requests}

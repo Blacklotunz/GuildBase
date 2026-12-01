@@ -121,3 +121,18 @@ test('calendar midnight and visible window respect Rome DST and exclude started 
  assert.equal(visibleCalendarSlots(slots,new Date('2026-12-01T22:59:59Z')).length,0);
  assert.deepEqual(visibleCalendarSlots(slots,new Date('2026-12-01T23:00:00Z')),slots.slice(1));
 });
+
+test('verified final encounter inference, missing statistics and persistent manual precedence',()=>{
+ const {completionState,filterDungeons,completionPeople}=require('../web/app.js');
+ const d={id:'verified',recommended_min:13,recommended_max:18,final_encounters:[{verified:true,statistic_id:12,statistic_name:'Final Boss Kills'}]},m={id:'1',name:'Member',level:60,dungeon_evidence:[{dungeon_id:'verified',kind:'boss_statistic',statistic_id:12,name:'Final Boss Kills',count:3,observed_at:'2026-11-30T00:00:00Z'}]};
+ assert.deepEqual(completionState(m,d),{completed:true,provenance:'Boss finale sconfitto',observed_at:'2026-11-30T00:00:00Z',statistic_id:12});
+ assert.equal(completionPeople(d,[m],[]).completed.length,1);
+ const correction=[{character_id:'1',dungeon_id:'verified'}];
+ for(const count of [3,4])assert.equal(completionState({...m,dungeon_evidence:m.dungeon_evidence.map(e=>({...e,count,observed_at:'2026-12-01T00:00:00Z'}))},d,[],correction).completed,false);
+ assert.equal(completionState(m,d,[{character_id:'1',dungeon_id:'verified'}]).provenance,'Confermato manualmente');
+ assert.equal(completionState({...m,dungeon_evidence:[]},d).completed,null);
+ assert.equal(completionState({...m,dungeon_evidence:m.dungeon_evidence.map(e=>({...e,count:0}))},d).completed,false);
+ for(const field of [{name:'Wrong boss'},{statistic_id:99},{count:null},{dungeon_id:'other'}])assert.equal(completionState({...m,dungeon_evidence:m.dungeon_evidence.map(e=>({...e,...field}))},d).completed,null);
+ assert.equal(completionState(m,{...d,final_encounters:[]}).completed,null);
+ const eligible={...m,level:15};assert.equal(filterDungeons({dungeons:[d]},eligible,[]).length,0);assert.equal(filterDungeons({dungeons:[d]},eligible,[],{},correction).length,1);
+});
