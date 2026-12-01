@@ -3,6 +3,7 @@ import {organizerPage} from './organizer.mjs';
 import Accounts from './account.mjs';
 import ProposalLimits from './proposals.mjs';
 import Auction from './auction.mjs';
+import Telegram from './telegram.mjs';
 const DAY=86400000;
 const json=(value,status=200,headers={})=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}});
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status})};
@@ -15,6 +16,7 @@ export async function cleanup(env,now=new Date()) {
   await env.DB.batch(['DELETE FROM groups WHERE starts_at < ?','DELETE FROM completions WHERE confirmed_at < ?','DELETE FROM commands WHERE created_at < ?','DELETE FROM audit WHERE created_at < ?'].map(sql=>env.DB.prepare(sql).bind(cutoff)));
   await Accounts.cleanup(env,now);
   await Auction.cleanup(env,now);
+  await Telegram.cleanup(env,now);
 }
 async function roster(env) {
   if(env.TEST_ROSTER)return env.TEST_ROSTER;
@@ -32,7 +34,7 @@ async function validateCharacter(env,id) {
   if(!text(id)||!(await roster(env)).members.some(m=>String(m.id)===id))fail(400,'Personaggio non presente nel roster attuale.');
 }
 async function snapshot(env,now) {
-  const groups=(await env.DB.prepare('SELECT slot,starts_at,dungeon_id,creator_id,revision,cancelled,updated_at FROM groups ORDER BY starts_at').all()).results;
+  const groups=(await env.DB.prepare('SELECT g.slot,g.starts_at,g.dungeon_id,g.creator_id,g.revision,g.cancelled,g.updated_at,p.id AS proposal_id FROM groups g LEFT JOIN proposal_instances p ON p.slot=g.slot AND p.is_current=1 ORDER BY g.starts_at').all()).results;
   const reservations=(await env.DB.prepare('SELECT r.slot,r.participant_id,p.nickname,r.character_id,s.role,r.seat,r.confirmed_revision FROM reservations r JOIN participants p ON p.id=r.participant_id JOIN seats s ON s.seat=r.seat ORDER BY r.slot,r.seat').all()).results;
   const completions=(await env.DB.prepare('SELECT c.character_id,c.dungeon_id,c.confirmed_at,c.participant_id,p.nickname FROM completions c JOIN participants p ON p.id=c.participant_id').all()).results;
   const overrides=(await env.DB.prepare('SELECT character_id,dungeon_id,updated_at FROM completion_overrides').all()).results;
@@ -66,6 +68,7 @@ async function applyCommand(env,actor,body,path,now,makeStatements) {
   const mutate=(sql,values=[])=>add(sql.replaceAll('$ONCE',once),[...values,actor.id,body.request_id]);
   add('INSERT INTO _checks(ok) SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM commands WHERE participant_id=? AND request_id=? AND body_hash<>?) THEN 1 ELSE 0 END',[actor.id,body.request_id,digest]);
   await makeStatements({add,guard,mutate});
+  Telegram.enqueue({mutate},env,actor,body,path,now);
   add(`INSERT INTO commands(participant_id,request_id,body_hash,created_at) SELECT ?,?,?,? WHERE ${once}`,[actor.id,body.request_id,digest,now.toISOString(),actor.id,body.request_id]);
   add('DELETE FROM _checks');
   try{await env.DB.batch(statements);}catch(_){
@@ -118,6 +121,13 @@ export async function handle(request,env,now=new Date()) {
       return json({ok:true},200,cors);
     }
     const actor=await authorize(request,env,path.startsWith('/admin/'),now);
+    const proposalMatch=path.match(/^\/proposals\/([a-f0-9-]{32,36})$/);
+    if(request.method==='GET'&&proposalMatch){
+      if(actor.account_id){await Accounts.refreshOwnership(env,actor,now);if(!(await Accounts.owned(env,actor,now)).length)fail(403,'È richiesto un personaggio verificato del roster.');}
+      const proposal=await Telegram.readProposal(env,proposalMatch[1]);
+      if(!proposal)fail(404,'Proposta scaduta o non disponibile.');
+      return json({status:Telegram.status(proposal,now),proposal},200,cors);
+    }
     if(request.method==='GET'&&path==='/admin/participants')return json({participants:(await env.DB.prepare('SELECT id,nickname,created_at FROM participants ORDER BY nickname').all()).results,associations:(await env.DB.prepare('SELECT participant_id,character_id FROM participant_characters').all()).results},200,cors);
     if(request.method==='GET'&&path==='/admin/roster')return json({members:(await roster(env)).members.map(m=>({id:String(m.id),name:m.name}))},200,cors);
     if(request.method==='GET'&&path==='/me')return json(actor.account_id?await Accounts.me(env,actor,now):{...actor,character_ids:(await env.DB.prepare('SELECT character_id FROM participant_characters WHERE participant_id=?').bind(actor.id).all()).results.map(r=>r.character_id)},200,cors);
@@ -186,4 +196,4 @@ export async function handle(request,env,now=new Date()) {
     });return json(await snapshot(env,now),200,cors);
   }catch(error){return json({error:error.status?error.message:'Servizio condiviso temporaneamente non disponibile.'},error.status||503,cors);}
 }
-export default {fetch(request,env){return handle(request,env)},scheduled(_event,env,ctx){ctx.waitUntil(cleanup(env));}};
+export default {async fetch(request,env,ctx){const response=await handle(request,env);if(ctx&&response.ok&&request.method==='POST'&&Telegram.configured(env))ctx.waitUntil(Telegram.drain(env).catch(()=>{}));return response;},scheduled(event,env,ctx){ctx.waitUntil((event.cron==='* * * * *'?Telegram.drain(env):cleanup(env)).catch(()=>{}));}};

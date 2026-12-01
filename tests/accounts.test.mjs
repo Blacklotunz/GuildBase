@@ -22,6 +22,17 @@ function setup(){
  async function post(path,user,body,extra={}){return call(path,{cookie:user.cookie,body,headers:{'X-GuildBase-CSRF':user.me.csrf_token},...extra});}
  return {env,options,call,start,finish,login,post,get exchanges(){return exchanges},close(){env.DB.close()}};
 }
+
+test('proposal destinations survive login and denied consent, reject arbitrary redirects and require guild membership',async()=>{
+ const s=setup();try{
+  const id='a'.repeat(32),start=await s.call('/auth/login?proposal='+id),state=new URL(start.headers.get('Location')).searchParams.get('state'),flow={state,cookie:start.headers.get('set-cookie').split(';')[0]};
+  const result=await s.finish(flow);assert.equal(result.response.headers.get('Location'),HOST+'/app/#calendar?proposal='+id);
+  assert.equal((await s.call('/proposals/'+id)).status,401);assert.equal((await s.call('/proposals/'+id,{cookie:result.cookie})).status,404);
+  s.options.profile={wow_accounts:[]};await s.env.DB.prepare('UPDATE ownership_status SET observed_at=?').bind('2026-01-01').run();assert.equal((await s.call('/proposals/'+id,{cookie:result.cookie})).status,403);
+  const denied=await s.call('/auth/login?proposal='+id),ds=new URL(denied.headers.get('Location')).searchParams.get('state');const d=await s.call('/auth/battlenet/callback?state='+ds+'&error=access_denied',{cookie:denied.headers.get('set-cookie').split(';')[0]});assert.equal(d.headers.get('Location'),HOST+'/app/#account?login=denied&proposal='+id);
+  const external=await s.call('/auth/login?proposal=https://evil.example/');assert.equal((await s.env.DB.prepare('SELECT COUNT(*) n FROM oauth_destinations').first()).n,2);assert.equal(external.status,302);
+ }finally{s.close();}
+});
 test('authorization uses documented endpoints, exact callback, openid/wow.profile and a first-party secure cookie',async()=>{
  const s=setup();try{const f=await s.start(),url=new URL(f.response.headers.get('Location'));assert.equal(url.origin,'https://oauth.battle.net');assert.equal(url.pathname,'/authorize');assert.equal(url.searchParams.get('redirect_uri'),HOST+'/auth/battlenet/callback');assert.equal(url.searchParams.get('scope'),'openid wow.profile');assert.match(f.response.headers.get('set-cookie'),/Secure; HttpOnly; SameSite=Lax/);assert.equal(url.searchParams.has('client_secret'),false);}finally{s.close()}
 });

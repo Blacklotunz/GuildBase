@@ -12,6 +12,7 @@ const reply=(data,status=200,headers={})=>new Response(JSON.stringify(data),{sta
 const cookie=(name,value,age)=>`${name}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${age}`;
 function cookies(request){return Object.fromEntries((request.headers.get('Cookie')||'').split(';').map(v=>v.trim().split('=')).filter(p=>p.length===2));}
 function configured(env){return !!(env.BLIZZARD_CLIENT_ID&&env.BLIZZARD_CLIENT_SECRET&&/^[a-f0-9]{64}$/.test(env.BNET_TOKEN_KEY||''));}
+function proposalDestination(request){const value=new URL(request.url).searchParams.get('proposal');return /^[a-f0-9-]{32,36}$/.test(value||'')?value:null;}
 function provider(env){return env.TEST_BNET_FETCH||fetch;}
 async function sealed(env,accountId,kind,value,decrypt=false){
  const key=await crypto.subtle.importKey('raw',Uint8Array.from(env.BNET_TOKEN_KEY.match(/../g),b=>parseInt(b,16)),'AES-GCM',false,['encrypt','decrypt']);
@@ -124,11 +125,13 @@ async function login(request,env,now){
  if(rate.count>20)return reply({error:'Troppi tentativi di accesso. Riprova tra qualche minuto.'},429);
  const state=random(),browser=random();
  await env.DB.prepare('INSERT INTO oauth_transactions VALUES (?,?,?,?,NULL)').bind(await sha(state),await sha(browser),now.toISOString(),new Date(now.getTime()+300000).toISOString()).run();
+ const destination=proposalDestination(request);if(destination)await env.DB.prepare('INSERT INTO oauth_destinations VALUES (?,?)').bind(await sha(state),destination).run();
  const url=new URL(ISSUER+'/authorize');for(const [k,v]of Object.entries({client_id:env.BLIZZARD_CLIENT_ID,redirect_uri:new URL('/auth/battlenet/callback',request.url).href,response_type:'code',scope:'openid wow.profile',state}))url.searchParams.set(k,v);
  return new Response(null,{status:302,headers:{Location:url.href,'Set-Cookie':cookie(FLOW,browser,300),'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
 }
-function outcome(request,value,sessionValue){
- const response=new Response(null,{status:303,headers:{Location:new URL('/app/#account?login='+value,request.url).href,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
+function outcome(request,value,sessionValue,destination){
+ const route=destination&&value==='ok'?'calendar?proposal='+destination:'account?login='+value+(destination?'&proposal='+destination:'');
+ const response=new Response(null,{status:303,headers:{Location:new URL('/app/#'+route,request.url).href,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
  response.headers.append('Set-Cookie',cookie(FLOW,'',0));if(sessionValue)response.headers.append('Set-Cookie',cookie(SESSION,sessionValue,30*86400));return response;
 }
 async function callback(request,env,now){
@@ -136,8 +139,9 @@ async function callback(request,env,now){
  if(!configured(env)||!/^[a-f0-9]{64}$/.test(state||'')||!/^[a-f0-9]{64}$/.test(browser||''))return outcome(request,'invalid_state');
  const consumed=await env.DB.prepare('UPDATE oauth_transactions SET consumed_at=? WHERE state_hash=? AND browser_hash=? AND consumed_at IS NULL AND expires_at>? RETURNING state_hash').bind(now.toISOString(),await sha(state),await sha(browser),now.toISOString()).first();
  if(!consumed)return outcome(request,'invalid_state');
- if(url.searchParams.get('error'))return outcome(request,'denied');
- const code=url.searchParams.get('code');if(!code||code.length>4096)return outcome(request,'invalid_code');
+ const destination=(await env.DB.prepare('SELECT proposal_id FROM oauth_destinations WHERE state_hash=?').bind(consumed.state_hash).first())?.proposal_id;
+ if(url.searchParams.get('error'))return outcome(request,'denied',null,destination);
+ const code=url.searchParams.get('code');if(!code||code.length>4096)return outcome(request,'invalid_code',null,destination);
  let phase='token_exchange',identityShape=null;
  try{
   const tokens=await tokenRequest(env,{grant_type:'authorization_code',code,redirect_uri:new URL('/auth/battlenet/callback',request.url).href});
@@ -157,11 +161,11 @@ async function callback(request,env,now){
   phase='token_store';await rememberTokens(env,account,tokens,now);phase='ownership';await discover(env,account,tokens.access_token,now,tokens.ownership_scope_missing);
   const value=random(),old=cookies(request)[SESSION],queries=[];if(old)queries.push(env.DB.prepare('DELETE FROM account_sessions WHERE token_hash=?').bind(await sha(old)));
   queries.push(env.DB.prepare('INSERT INTO account_sessions VALUES (?,?,?,?,?,?)').bind(await sha(value),crypto.randomUUID(),account.id,random(),now.toISOString(),new Date(now.getTime()+30*DAY).toISOString()));
-  phase='session_store';await env.DB.batch(queries);return outcome(request,'ok',value);
+  phase='session_store';await env.DB.batch(queries);return outcome(request,'ok',value,destination);
  }catch(cause){
   const diagnostic={stage:phase,http_status:Number.isInteger(cause.upstream_status)?cause.upstream_status:null,reason:cause.diagnostic_reason||'stage_failure',exception_type:cause.exception_type||null,token_shape:cause.token_shape||null,identity_shape:identityShape,observed_at:now.toISOString()};
   try{await env.DB.prepare("INSERT INTO account_settings VALUES ('oauth_last_failure',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(diagnostic)).run();}catch(_){}
-  return outcome(request,'failed_'+phase+(diagnostic.http_status?'_'+diagnostic.http_status:''));
+  return outcome(request,'failed_'+phase+(diagnostic.http_status?'_'+diagnostic.http_status:''),null,destination);
  }
 }
 async function cleanup(env,now=new Date()){
@@ -171,7 +175,7 @@ async function route(request,env,now=new Date()){
  const path=new URL(request.url).pathname;
  if(path==='/auth/status'&&request.method==='GET')return reply({configured:configured(env),account_app:'/app/',login:'/auth/login'});
  if(path==='/auth/login'&&request.method==='GET')return login(request,env,now);
- if(path==='/auth/entry'&&request.method==='GET')return await session(request,env,now)?Response.redirect(new URL('/app/#home',request.url),303):login(request,env,now);
+ if(path==='/auth/entry'&&request.method==='GET')return await session(request,env,now)?Response.redirect(new URL('/app/#'+(proposalDestination(request)?'calendar?proposal='+proposalDestination(request):'home'),request.url),303):login(request,env,now);
  if(path==='/auth/battlenet/callback'&&request.method==='GET')return callback(request,env,now);
  if(!path.startsWith('/account/')&&path!=='/auth/logout')return null;
  const origin=request.headers.get('Origin');if(origin&&origin!==new URL(request.url).origin)error(403,'Apri il tuo account sul dominio personale GuildBase.');
