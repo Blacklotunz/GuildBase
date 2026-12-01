@@ -156,7 +156,7 @@ export async function handle(request,env,now=new Date()) {
     await applyCommand(env,actor,body,path,now,async statements=>{
       const {guard,mutate}=statements;
       if(path==='/propose'){
-        const slot=agendaSlots(now).find(s=>s.slot===body.slot);if(!slot)fail(400,'Scegli un orario disponibile nelle prossime quattro settimane.');
+        const slot=agendaSlots(now).find(s=>s.slot===body.slot);if(!slot)fail(400,'Scegli un orario disponibile nei prossimi sette giorni.');
         const quota=ProposalLimits.condition(env,actor.id,now);guard(quota.sql,quota.values);
         guard('NOT EXISTS (SELECT 1 FROM groups WHERE slot=? AND cancelled=0)',[body.slot]);
         mutate(`INSERT INTO groups(slot,starts_at,dungeon_id,creator_id,revision,cancelled,updated_at) SELECT ?,?,?,?,1,0,? WHERE $ONCE ON CONFLICT(slot) DO UPDATE SET dungeon_id=excluded.dungeon_id,creator_id=excluded.creator_id,revision=groups.revision+1,cancelled=0,updated_at=excluded.updated_at`,[body.slot,slot.starts_at,body.dungeon_id,actor.id,now.toISOString()]);

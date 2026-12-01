@@ -94,3 +94,30 @@ test('top-three cutoff is stable for tied scores, including localized profession
  assert.deepEqual(professionGroups({members}).at(0).people.slice(0,3).map(p=>p.name),['Ada','Ben','Cal']);
  assert.deepEqual(professionGroups({members:members.reverse()}).at(0).people.slice(0,3).map(p=>p.name),['Ada','Ben','Cal']);
 });
+
+test('dungeon filters combine confirmations with inclusive levels and half-open decade bands',()=>{
+ const {filterDungeons,completionPeople}=require('../web/app.js');
+ const catalog={dungeons:[{id:'span',recommended_min:28,recommended_max:33},{id:'starts',recommended_min:30,recommended_max:40},{id:'unknown',recommended_min:null,recommended_max:null}]};
+ const member={id:'a',name:'A',level:28,dungeon_evidence:[{dungeon_id:'span',kind:'boss_statistic',count:10}]};
+ assert.deepEqual(filterDungeons(catalog,member,[]).map(d=>d.id),['span']);
+ for(const level of [28,33])assert.deepEqual(filterDungeons(catalog,{...member,level},[],{completion:'all',range:'mine'}).map(d=>d.id),level===28?['span']:['span','starts']);
+ assert.deepEqual(filterDungeons(catalog,member,[],{completion:'all',range:'20'}).map(d=>d.id),['span']);
+ assert.deepEqual(filterDungeons(catalog,member,[],{completion:'all',range:'30'}).map(d=>d.id),['span','starts']);
+ const confirmations=[{character_id:'a',dungeon_id:'span'}];assert.deepEqual(filterDungeons(catalog,member,confirmations),[]);
+ assert.deepEqual(filterDungeons(catalog,member,confirmations,{completion:'completed',range:'30'}).map(d=>d.id),['span']);
+ assert.deepEqual(filterDungeons(catalog,member,[],{completion:'missing',range:'unknown'}).map(d=>d.id),['unknown']);
+ assert.equal(filterDungeons(catalog,{...member,level:null},[],{completion:'all',range:'mine'}).length,0);
+ assert.equal(filterDungeons(catalog,null,[],{completion:'all',range:'all'}).length,3);
+ const people=[member,{id:'b',name:'B',level:60},{id:'c',name:'C',level:null}];
+ assert.deepEqual(completionPeople(catalog.dungeons[0],people,[{character_id:'b',dungeon_id:'span'}]).completed.map(m=>m.id),['b']);
+ assert.deepEqual(completionPeople(catalog.dungeons[0],people,[{character_id:'b',dungeon_id:'span'}]).missing.map(m=>m.id),['a']);
+ assert.equal(completionPeople(catalog.dungeons[2],people,[]).missing.length,0);
+});
+
+test('calendar midnight and visible window respect Rome DST and exclude started slots',()=>{
+ const {nextRomeMidnight,visibleCalendarSlots}=require('../web/app.js');
+ for(const [now,next] of [['2026-03-28T23:00:00Z','2026-03-29T22:00:00Z'],['2026-10-24T22:00:00Z','2026-10-25T23:00:00Z'],['2026-12-01T22:59:59Z','2026-12-01T23:00:00Z']])assert.equal(new Date(nextRomeMidnight(new Date(now))).toISOString(),new Date(next).toISOString());
+ const slots=[{slot:'2026-12-01/21:00',starts_at:'2026-12-01T20:00:00Z'},{slot:'2026-12-08/21:00',starts_at:'2026-12-08T20:00:00Z'}];
+ assert.equal(visibleCalendarSlots(slots,new Date('2026-12-01T22:59:59Z')).length,0);
+ assert.deepEqual(visibleCalendarSlots(slots,new Date('2026-12-01T23:00:00Z')),slots.slice(1));
+});

@@ -9,7 +9,7 @@ export function romeStart(date,hour) {
 }
 export function agendaSlots(now=new Date()) {
   const p=romeParts(now),start=Date.UTC(+p.year,+p.month-1,+p.day),slots=[];
-  for(let day=0;day<28;day++) {
+  for(let day=0;day<7;day++) {
     const d=new Date(start+day*86400000);if(![0,2,4,6].includes(d.getUTCDay()))continue;
     const local=d.toISOString().slice(0,10);
     for(const hour of [21,23]) {const starts_at=romeStart(local,hour);if(starts_at>now.toISOString())slots.push({slot:`${local}/${hour}:00`,starts_at});}
