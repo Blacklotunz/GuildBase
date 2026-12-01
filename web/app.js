@@ -219,46 +219,75 @@ function renderProfessions() {
 }
 const shared={catalog:null,url:null,snapshot:null,me:null,credential:null,error:"",busy:false,pending:new Map(),authMode:ACCOUNT_MODE?'battlenet':'legacy',loginOutcome:null};
 const INVITE_KEY="guildbase.participant.session.v1";
-const auction={owner:null,ids:[],favorites:[],results:[],sequence:0,loading:false,error:'',searchStatus:'',pending:new Set(),timer:null};
+const auction={owner:null,ids:[],favorites:[],results:[],sequence:0,loading:false,searching:false,hasSearch:false,query:'',error:'',favoriteError:'',favoriteVersion:0,searchStatus:'',pending:new Set()};
+const auctionIcons={queue:[],running:false};
 function formatCopper(value){if(!Number.isSafeInteger(value)||value<0)return 'Prezzo non disponibile';const parts=[],gold=Math.floor(value/10000),silver=Math.floor(value%10000/100),copper=value%100;if(gold)parts.push(gold+' oro');if(silver)parts.push(silver+' argento');if(copper||!parts.length)parts.push(copper+' rame');return parts.join(' ');}
-function resetAuction(){auction.owner=null;auction.sequence++;auction.ids=[];auction.favorites=[];auction.results=[];auction.error='';auction.searchStatus='';auction.loading=false;auction.pending.clear();clearTimeout(auction.timer);if(typeof document!=='undefined')$('#auction-search').value='';}
+function auctionSnapshot(value){return new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(new Date(value));}
+function resetAuction(){auction.owner=null;auction.sequence++;auction.ids=[];auction.favorites=[];auction.results=[];auction.error='';auction.favoriteError='';auction.searchStatus='';auction.loading=false;auction.searching=false;auction.hasSearch=false;auction.query='';auction.favoriteVersion++;auction.pending.clear();if(typeof document!=='undefined')$('#auction-search').value='';}
+async function pumpAuctionIcons(){
+ if(auctionIcons.running)return;auctionIcons.running=true;
+ while(auctionIcons.queue.length){const job=auctionIcons.queue.shift();if(!job.img.isConnected)continue;
+  await new Promise(resolve=>{job.img.onload=()=>{job.placeholder.hidden=true;job.img.hidden=false;resolve();};job.img.onerror=()=>{job.img.hidden=true;resolve();};job.img.src=shared.url+'/auction/icon/'+job.id;});
+  await new Promise(resolve=>setTimeout(resolve,1100));
+ }auctionIcons.running=false;
+}
 function renderAuction(){
- const allowed=ACCOUNT_MODE&&shared.me;$('#auction-search').disabled=!allowed;$('#auction-refresh').disabled=!allowed||auction.loading;
+ const allowed=ACCOUNT_MODE&&shared.me;$('#auction-search').disabled=!allowed;$('#auction-submit').disabled=!allowed;$('#auction-refresh').disabled=!allowed||auction.loading;
+ $('#auction-search-form').setAttribute('aria-busy',String(auction.searching));$('#auction-results').setAttribute('aria-busy',String(auction.searching));
  $('#auction-gate').replaceChildren();if(!allowed)$('#auction-gate').append(empty('Accedi con Battle.net con un personaggio verificato del roster per usare Asta.',action('Accedi con Battle.net',beginLogin,true)));
- $('#favorites-status').textContent=auction.error||(auction.loading?'Caricamento dei preferiti e dei prezzi…':!allowed?'Preferiti disponibili dopo l’accesso.':!auction.ids.length?'Nessun preferito. Cerca un oggetto e salvalo per la prossima visita.':'Preferiti sincronizzati con il tuo account, anche cambiando personaggio.');
- function list(target,items){target.replaceChildren();for(const item of items){const card=node('article','auction-card');card.dataset.itemId=String(item.id);const heading=node('div','auction-heading');heading.append(node('h3',null,item.name),node('small','muted','ID '+item.id));card.append(heading);
-  if(item.kind==='empty')card.append(node('p','auction-price',item.stale?'Ultima disponibilità nota: nessuna inserzione.':'Nessuna inserzione nella rilevazione della fonte.'));
-  else{if(item.stale&&item.observed_at)card.append(node('p','availability','Ultimo prezzo noto'));card.append(node('p','auction-price',formatCopper(item.copper)),node('small','muted','Acquisto immediato per unità'));}
-  card.append(node('p','muted',item.quantity===null||item.quantity===undefined?'Quantità non disponibile':'Quantità totale in asta: '+item.quantity),node('small','freshness',item.observed_at?'Fonte: '+formatDate(item.observed_at)+' · Europe/Rome':'Osservazione della fonte non disponibile'));
-  if(item.lookup_failed)card.append(node('p','availability','Aggiornamento non riuscito. I dati validi sono stati conservati.'));
-  const saved=auction.ids.includes(item.id),button=action((saved?'Rimuovi dai preferiti: ':'Salva nei preferiti: ')+item.name,()=>saveAuctionFavorite(item,!saved));button.dataset.auctionToggle=String(item.id);button.setAttribute('aria-pressed',String(saved));button.disabled=auction.pending.has(item.id);card.append(button);target.append(card);
+ $('#favorites-status').textContent=auction.error||(auction.loading?'Caricamento dei preferiti e dei prezzi…':!allowed?'Preferiti disponibili dopo l’accesso.':!auction.ids.length?'Nessun preferito. Cerca un oggetto e premi la stella per salvarlo.':'Preferiti sincronizzati con il tuo account.');
+ $('#auction-write-status').textContent=auction.favoriteError;
+ function list(target,items){target.replaceChildren();for(const item of items){
+  const card=node('article','auction-card');card.dataset.itemId=String(item.id);
+  const icon=node('div','auction-item-icon'),placeholder=node('span',null,'◇');placeholder.setAttribute('aria-hidden','true');icon.append(placeholder);
+  if(item.has_icon!==false){const img=node('img');img.alt='';img.width=48;img.height=48;img.hidden=true;img.referrerPolicy='no-referrer';icon.append(img);auctionIcons.queue.push({img,placeholder,id:item.id});}
+  const body=node('div','auction-item-body');body.append(node('h3',null,item.name),node('small','muted','ID '+item.id));
+  if(item.kind==='empty')body.append(node('p','auction-price',item.stale?'Ultima disponibilità nota: nessuna inserzione.':'Nessuna inserzione nella rilevazione della fonte.'));
+  else{if(item.stale&&item.observed_at)body.append(node('p','availability','Ultimo prezzo noto'));body.append(node('p','auction-price',formatCopper(item.copper)),node('small','muted','Acquisto immediato per unità'));if(item.from_cache&&item.kind==='listed'&&!item.stale)body.append(node('small','freshness','Prezzo dalla cache condivisa'));}
+  body.append(node('p','muted',item.quantity===null||item.quantity===undefined?'Quantità non disponibile':'In vendita: '+item.quantity),node('small','freshness',item.observed_at?'Rilevato il '+auctionSnapshot(item.observed_at):'Rilevazione della fonte non disponibile'));
+  if(item.lookup_failed)body.append(node('p','availability','Fonte temporaneamente non disponibile. Riprova tra poco.'));
+  const saved=auction.ids.includes(item.id),button=action(saved?'★':'☆',()=>saveAuctionFavorite(item,!saved));button.classList.add('favorite-star');button.dataset.auctionToggle=String(item.id);button.setAttribute('aria-label',(saved?'Rimuovi dai preferiti: ':'Salva nei preferiti: ')+item.name);button.title=saved?'Salvato nei preferiti':'Salva nei preferiti';button.setAttribute('aria-pressed',String(saved));button.disabled=auction.pending.has(item.id);
+  card.append(icon,body,button);target.append(card);
  }}
- list($('#auction-favorites'),allowed?auction.favorites:[]);list($('#auction-results'),allowed?auction.results:[]);$('#auction-results-section').hidden=!allowed||!$('#auction-search').value.trim();$('#auction-search-status').textContent=auction.searchStatus;
+ list($('#auction-favorites'),allowed?auction.favorites:[]);list($('#auction-results'),allowed?auction.results:[]);
+ $('#auction-results-section').hidden=!allowed||!auction.hasSearch;$('#auction-search-status').textContent=auction.searchStatus;$('#auction-results-title').textContent=auction.query?'Risultati per “'+auction.query+'”':'Risultati';
+ pumpAuctionIcons();
 }
-async function openAuction(){
- if(!ACCOUNT_MODE||!shared.me){renderAuction();return;}
- if(auction.owner!==shared.me.account_id){resetAuction();auction.owner=shared.me.account_id;}
- await refreshAuction();
-}
-async function refreshAuction(){if(auction.loading)return;await loadAuctionFavorites();const q=$('#auction-search').value.trim();if(q.length>=2||/^\d+$/.test(q))await searchAuction(q,++auction.sequence);}
+async function openAuction(){if(!ACCOUNT_MODE||!shared.me){renderAuction();return;}if(auction.owner!==shared.me.account_id){resetAuction();auction.owner=shared.me.account_id;}await refreshAuction();}
+async function refreshAuction(){if(auction.loading)return;await loadAuctionFavorites();if(auction.hasSearch&&auction.query&&!auction.searching)await searchAuction(auction.query,++auction.sequence);}
 async function loadAuctionFavorites(){
- if(auction.loading||!shared.me||!ACCOUNT_MODE)return;const owner=shared.me.account_id;auction.loading=true;auction.error='';renderAuction();
- try{const data=await api('/auction/favorites');if(shared.me?.account_id!==owner)return;auction.ids=data.favorite_ids;auction.favorites=data.items;}
+ if(auction.loading||!shared.me||!ACCOUNT_MODE)return;const owner=shared.me.account_id,version=auction.favoriteVersion;auction.loading=true;auction.error='';renderAuction();
+ try{const data=await api('/auction/favorites');if(shared.me?.account_id!==owner||version!==auction.favoriteVersion)return;auction.ids=data.favorite_ids;auction.favorites=data.items;auction.favoriteError='';}
  catch(error){if(shared.me?.account_id===owner)auction.error=error.message;}
  finally{if(shared.me?.account_id===owner){auction.loading=false;renderAuction();}}
 }
 async function searchAuction(q,sequence){
  const owner=shared.me?.account_id;if(!owner||!ACCOUNT_MODE)return;
- try{const data=await api('/auction/search?q='+encodeURIComponent(q));if(sequence!==auction.sequence||shared.me?.account_id!==owner)return;auction.ids=data.favorite_ids;auction.results=data.items;auction.searchStatus=data.search_unavailable?'Ricerca temporaneamente non disponibile. Riprova tra poco.':!data.items.length?'Nessun oggetto corrisponde alla ricerca.':data.items.length+' risultati (massimo 10).';}
- catch(error){if(sequence!==auction.sequence||shared.me?.account_id!==owner)return;auction.results=[];auction.searchStatus=error.message;}
- renderAuction();
+ const version=auction.favoriteVersion;auction.searching=true;auction.hasSearch=true;auction.query=q;auction.results=[];auction.searchStatus='Ricerca in corso…';renderAuction();
+ try{const data=await api('/auction/search?q='+encodeURIComponent(q));if(sequence!==auction.sequence||shared.me?.account_id!==owner)return;if(version===auction.favoriteVersion)auction.ids=data.favorite_ids;auction.results=data.items;
+  if(data.search_unavailable)auction.searchStatus='Ricerca temporaneamente non disponibile. Riprova tra poco.';
+  else if(!data.items.length)auction.searchStatus='Nessun oggetto corrisponde alla ricerca.';
+  else if(data.items.some(m=>m.lookup_failed))auction.searchStatus='Aggiornamento della fonte non riuscito. Gli eventuali prezzi noti restano visibili.';
+  else auction.searchStatus=data.items.length===1?'Un oggetto trovato.':data.items.length+' oggetti trovati (massimo 10).';
+  const current=new Map(data.items.map(m=>[m.id,m]));auction.favorites=auction.favorites.map(m=>current.get(m.id)||m);
+ }catch(error){if(sequence!==auction.sequence||shared.me?.account_id!==owner)return;auction.results=[];auction.searchStatus=error.message;}
+ finally{if(sequence===auction.sequence&&shared.me?.account_id===owner){auction.searching=false;renderAuction();}}
+}
+function submitAuctionSearch(event){
+ event.preventDefault();const input=$('#auction-search'),q=input.value.trim();
+ if((q.length<2&&!/^\d+$/.test(q))||q.length>60){auction.sequence++;auction.searching=false;auction.hasSearch=true;auction.query='';auction.results=[];auction.searchStatus='Inserisci almeno due caratteri o un ID oggetto.';input.setAttribute('aria-invalid','true');renderAuction();input.focus();return;}
+ input.removeAttribute('aria-invalid');if(auction.searching&&auction.query===q)return;searchAuction(q,++auction.sequence);
+ if(matchMedia('(max-width:700px)').matches){input.blur();$('#auction-search-form').scrollIntoView({block:'start'});}
 }
 async function saveAuctionFavorite(item,saved){
- if(auction.pending.has(item.id))return;const owner=shared.me?.account_id;auction.pending.add(item.id);auction.error='';renderAuction();
- try{const data=await api('/auction/favorites',{item_id:item.id,saved});if(shared.me?.account_id!==owner)return;auction.ids=data.favorite_ids;if(saved&&!auction.favorites.some(m=>m.id===item.id))auction.favorites.push(item);if(!saved)auction.favorites=auction.favorites.filter(m=>m.id!==item.id);}
- catch(error){if(shared.me?.account_id===owner)auction.error=error.message;}
- finally{auction.pending.delete(item.id);const restore=document.activeElement===document.body;renderAuction();if(restore&&shared.me?.account_id===owner)(document.querySelector('[data-auction-toggle=\"'+item.id+'\"]')||$('#auction-refresh')).focus({preventScroll:true});}
+ if(auction.pending.has(item.id))return;const owner=shared.me?.account_id;auction.pending.add(item.id);auction.favoriteError='';renderAuction();
+ try{const data=await api('/auction/favorites',{item_id:item.id,saved});if(shared.me?.account_id!==owner)return;if(!Array.isArray(data.favorite_ids))throw Error('Risposta del servizio non valida.');
+  auction.favoriteVersion++;const isSaved=data.favorite_ids.includes(item.id),ids=new Set(auction.ids);if(isSaved)ids.add(item.id);else ids.delete(item.id);auction.ids=[...ids];
+  if(isSaved&&!auction.favorites.some(m=>m.id===item.id))auction.favorites.push(item);if(!isSaved)auction.favorites=auction.favorites.filter(m=>m.id!==item.id);
+ }catch(error){if(shared.me?.account_id===owner)auction.favoriteError='Modifica dei preferiti non confermata. '+error.message+' Ricarica i preferiti prima di riprovare.';}
+ finally{auction.pending.delete(item.id);const restore=document.activeElement===document.body;renderAuction();if(restore&&shared.me?.account_id===owner)(document.querySelector('[data-auction-toggle="'+item.id+'"]')||$('#auction-refresh')).focus({preventScroll:true});}
 }
+
 function recommendedDungeons(catalog,main){return (catalog?.dungeons||[]).filter(d=>main&&numeric(main.level)&&numeric(d.recommended_min)&&numeric(d.recommended_max)&&main.level>=d.recommended_min&&main.level<=d.recommended_max);}
 function ownSelected(){const m=personalMain(state.data,state.selection);return m&&shared.me?.character_ids.includes(String(m.id))?[m]:[];}
 function dungeonById(id){return shared.catalog?.dungeons.find(d=>d.id===id);}
@@ -267,7 +296,7 @@ function saveInvite(value){try{if(value)sessionStorage.setItem(INVITE_KEY,value)
 async function api(path,body,credential=shared.credential){
   if(!shared.url)throw Error("Servizio condiviso non configurato. Nessuna prenotazione è stata salvata.");
   let response;
-  try{response=await fetch(shared.url+path,{method:body?"POST":"GET",credentials:'same-origin',headers:{...(body?{"Content-Type":"application/json"}:{}),...(ACCOUNT_MODE&&body&&shared.me?{'X-GuildBase-CSRF':shared.me.csrf_token}:{}),...(credential&&shared.authMode!=='battlenet'?{Authorization:"Bearer "+credential}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:"no-store",signal:AbortSignal.timeout(path.startsWith('/auction/')?45000:15000)});}catch(_){throw Error("Servizio condiviso non raggiungibile. Esito non verificato: aggiorna i gruppi o riprova la stessa operazione.");}
+  try{response=await fetch(shared.url+path,{method:body?"POST":"GET",credentials:'same-origin',headers:{...(body?{"Content-Type":"application/json"}:{}),...(ACCOUNT_MODE&&body&&shared.me?{'X-GuildBase-CSRF':shared.me.csrf_token}:{}),...(credential&&shared.authMode!=='battlenet'?{Authorization:"Bearer "+credential}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:"no-store",signal:AbortSignal.timeout(path.startsWith('/auction/')?45000:15000)});}catch(_){if(path.startsWith('/auction/'))throw Error("Servizio Asta temporaneamente non disponibile.");throw Error("Servizio condiviso non raggiungibile. Esito non verificato: aggiorna i gruppi o riprova la stessa operazione.");}
   let data;try{data=await response.json();}catch(_){throw Error("Risposta del servizio non valida. Nessuna conferma ricevuta.");}
   if(!response.ok)throw Error(data.error||`Operazione non riuscita (HTTP ${response.status}).`);
   return data;
@@ -496,6 +525,6 @@ if(typeof module!=="undefined")module.exports={romeDay,todayChanges,readSelectio
 
 if(typeof document!=='undefined'){
  $('#auction-refresh').addEventListener('click',refreshAuction);
- $('#auction-search').addEventListener('input',()=>{clearTimeout(auction.timer);const q=$('#auction-search').value.trim(),sequence=++auction.sequence;auction.results=[];auction.searchStatus=q.length<2&&!/^\d+$/.test(q)?'Inserisci almeno due caratteri o un ID oggetto.':'Ricerca in corso...';renderAuction();if(q.length>=2||/^\d+$/.test(q))auction.timer=setTimeout(()=>searchAuction(q,sequence),350);});
+ $('#auction-search-form').addEventListener('submit',submitAuctionSearch);
  setInterval(()=>{if(state.route==='auction'&&shared.me)refreshAuction()},15*60*1000);
 }

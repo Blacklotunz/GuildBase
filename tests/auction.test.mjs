@@ -18,6 +18,7 @@ async function setup(){
   state.calls.push(url);assert.equal(request.headers.Authorization,undefined);assert.equal(request.headers.Cookie,undefined);assert.equal(request.redirect,'manual');
   if(state.status!==200)return new Response('{}',{status:state.status,headers:{'Retry-After':'120'}});
   await env.DB.prepare('DELETE FROM auction_gate').run();
+  if(url.endsWith('/icon'))return new Response(Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j32UAAAAASUVORK5CYII='),c=>c.charCodeAt(0)),{headers:{'Content-Type':'image/png'}});
   if(url.endsWith('/v1/houses'))return Response.json([{house_key:18,house_id:110,region:'eu',house_type:'real',name:'Alliance Auction House'}]);
   if(url.includes('/items/search?')){const q=new URL(url).searchParams.get('q');return Response.json(q==='missing'?[]:[q==='7067'?{item_id:7067,name:'Elemental Earth'}:{item_id:17056,name:'Light Feather'}]);}
   if(url.includes('/market?'))return Response.json({house:{house_key:state.wrong?33:18,house_id:110,region:'eu',house_type:'real',name:'Alliance Auction House'},as_of:state.ts,rows:state.rows?[{item:{item_id:17056,name:'Light Feather'},current:{ts:state.ts,min_unit:state.price,quantity:state.quantity}}]:[]});
@@ -67,4 +68,23 @@ test('a late shared-cache refresh cannot overwrite a newer observation', {timeou
 test('a provider response beyond the former eight-second limit still returns a valid quote', {timeout:12000},async()=>{const s=await setup();try{
  const original=s.env.TEST_AUCTION_FETCH;s.env.TEST_AUCTION_FETCH=async(url,request)=>{if(url.includes('/market?'))await new Promise((resolve,reject)=>{const timer=setTimeout(resolve,8200);request.signal.addEventListener('abort',()=>{clearTimeout(timer);reject(request.signal.reason)},{once:true});});return original(url,request);};
  const result=await(await s.call('/auction/search?q=Light')).json();assert.equal(result.items[0].copper,282);assert.equal(result.items[0].lookup_failed,false);
+ }finally{s.close()}});
+test('a failed lookup recovers after a short cooldown without expiring successful 15-minute quotes',async()=>{const s=await setup();try{
+ const first=await(await s.call('/auction/search?q=Light')).json();assert.equal(first.items[0].from_cache,false);
+ const warm=await(await s.call('/auction/search?q=Light')).json();assert.equal(warm.items[0].from_cache,true);
+ s.state.status=500;const later=new Date(s.now.getTime()+901000);const failed=await(await s.call('/auction/search?q=Light',s.users[0],null,later)).json();assert.equal(failed.items[0].lookup_failed,true);assert.equal(failed.items[0].copper,282);
+ s.state.status=200;s.state.ts=new Date(s.now.getTime()+60000).toISOString();s.state.price=333;
+ const recovered=await(await s.call('/auction/search?q=Light',s.users[0],null,new Date(later.getTime()+61000))).json();assert.equal(recovered.search_unavailable,false);assert.equal(recovered.items[0].lookup_failed,false);assert.equal(recovered.items[0].copper,333);assert.equal(recovered.items[0].observed_at,s.state.ts);
+ }finally{s.close()}});
+test('item icons require guild membership and share a bounded server cache without leaking private data',async()=>{const s=await setup();try{
+ assert.equal((await s.call('/auction/icon/17056',null)).status,401);
+ let response=await s.call('/auction/icon/17056');assert.equal(response.status,200);assert.equal(response.headers.get('Content-Type'),'image/png');assert.equal(response.headers.get('Cache-Control'),'no-store');const count=s.state.calls.length;
+ response=await s.call('/auction/icon/17056',s.users[1]);assert.equal(response.status,200);assert.equal(s.state.calls.length,count);
+ s.state.status=404;response=await s.call('/auction/icon/7067');assert.equal(response.status,204);const failedCount=s.state.calls.length;assert.equal((await s.call('/auction/icon/7067')).status,204);assert.equal(s.state.calls.length,failedCount);
+ }finally{s.close()}});
+test('optional icon 503s do not disable price lookup, while explicit provider retry instructions remain global',async()=>{const s=await setup();try{
+ const original=s.env.TEST_AUCTION_FETCH;let retry=false;s.env.TEST_AUCTION_FETCH=async(url,request)=>url.endsWith('/icon')?new Response(null,{status:503,headers:retry?{'Retry-After':'120'}:{}}):original(url,request);
+ assert.equal((await s.call('/auction/icon/17056')).status,204);assert.ok((await s.env.DB.prepare('SELECT next_at FROM auction_gate').first()).next_at<Date.now()+5000);
+ const result=await(await s.call('/auction/search?q=Light')).json();assert.equal(result.items[0].copper,282);assert.equal(result.items[0].lookup_failed,false);
+ retry=true;assert.equal((await s.call('/auction/icon/7067')).status,204);assert.ok((await s.env.DB.prepare('SELECT next_at FROM auction_gate').first()).next_at>Date.now()+100000);
  }finally{s.close()}});
