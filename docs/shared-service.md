@@ -44,6 +44,11 @@ cannot overwrite that preference. Observation timestamps are not run dates. [Cov
 Collection keeps the existing `en_US` locale, below-level-10 availability handling and Moon Nez diagnostics. Failures
 preserve valid observations with their original timestamps. Equipment media is a shared, retained item-ID cache;
 optional icon failures do not make a valid roster unusable. Rendering uses published JSON and verified CDN images.
+The profile `/professions` response includes learned recipes in each tier's `known_recipes`; the public snapshot
+groups them by profession and recipe ID in `craftables`, listing every guild character known to craft each recipe.
+When the static Forever recipe/item endpoints provide the data, entries also include `crafted_item` (name and
+WoW quality) and `reagents` (item names and quantities). These optional lookups are cached and request-bounded;
+unavailable details are omitted rather than blocking the roster collection.
 
 ## Retention and deployment
 

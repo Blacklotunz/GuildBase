@@ -13,6 +13,10 @@ fixture.events.push({id:'outside',member_id:'3',member_name:fixture.members[2].n
  {id:'yesterday',member_id:'1',member_name:fixture.members[0].name,kind:'level',before:24,after:25,observed_at:'2026-11-29T12:00:00Z',detail:{}});
 fixture.events.push({...fixture.events[0]});
 fixture.members[0].equipment=[{slot:'MAIN_HAND',item_id:25,name:'Worn Shortsword'}];
+fixture.craftables=[{recipe_id:900,name:'Recipe 900',profession_id:164,profession:'Blacksmithing',
+ crafted_item:{id:910,name:'Copper Dagger',quality:'RARE'},reagents:[{item_id:2840,name:'Copper Bar',quantity:2}],crafters:[
+ {id:'1',name:fixture.members[0].name},{id:'2',name:fixture.members[1].name}
+]}];
 const mapping={version:1,players:[{id:'fixture-player',nickname:'Nickname di prova',character_ids:['1','2'],main_character_id:'2'}]};
 let servedData=fixture,servedMapping=mapping;
 const server=http.createServer((req,res)=>{
@@ -80,7 +84,27 @@ const shotDir=process.env.QA_SCREENSHOT_DIR||os.tmpdir();
    if(!live){await page.locator('.alts summary').click();assert.equal(await page.locator('.alts .character-card').first().isVisible(),true);}
    await page.locator('#guild-search').fill(data.members[0].name);assert.equal(await page.locator('#player-groups .character-card').count()>0,true);await page.locator('#guild-search').fill('');
    await page.getByRole('link',{name:'Professioni',exact:true}).click();
-   await page.locator('.profession-card summary').first().focus();await page.keyboard.press('Enter');assert.equal(await page.locator('.profession-card').first().getAttribute('open'),'');
+   if(!live){
+    assert.equal(await page.locator('#profession-rankings-page').isVisible(),true);assert.equal(await page.locator('#craftables-page').isVisible(),false);
+    await page.getByRole('link',{name:'Oggetti craftabili',exact:true}).click();
+    assert.equal(new URL(page.url()).hash,'#professions/craftables');assert.equal(await page.locator('#craftables-page').isVisible(),true);
+    const search=page.getByRole('searchbox',{name:'Cerca un oggetto craftabile'});
+    assert.equal(await search.inputValue(),'');assert.equal(await page.locator('.craftable-row').count(),fixture.craftables.length);
+    await search.fill('dagger');
+    assert.equal(await page.locator('.craftable-row').count(),1);
+    const craftable=await page.locator('.craftable-row').first().innerText();assert.ok(craftable.includes(fixture.members[0].name));assert.ok(craftable.includes(fixture.members[1].name));
+    const itemName=page.locator('.craftable-name').first();assert.equal(await itemName.getAttribute('data-quality'),'RARE');
+    assert.equal(await itemName.evaluate(el=>el.style.getPropertyValue('--quality-color')),'#0070dd');
+    assert.match(craftable,/Raro/);assert.match(craftable,/2 × Copper Bar/);
+    await search.fill('not present');assert.equal(await page.locator('.craftable-row').count(),0);
+    await search.fill('');
+    await page.getByRole('link',{name:'Punteggi',exact:true}).click();
+    assert.equal(new URL(page.url()).hash,'#professions');assert.equal(await page.locator('#profession-rankings-page').isVisible(),true);
+    const person=page.locator('.profession-person').first(),name=person.locator('.profession-person-name');
+    assert.deepEqual((await person.locator(':scope > *').evaluateAll(nodes=>nodes.map(n=>n.className))).slice(0,3),['character-peek','profession-person-name','skill-score']);
+    assert.equal(await name.evaluate(el=>el.style.getPropertyValue('--class-color')),fixture.members[0].class.color);
+   }
+   await page.locator('.character-peek').first().focus();await page.keyboard.press('Enter');assert.equal(await page.locator('.character-peek').first().getAttribute('aria-expanded'),'true');
    assert.equal(await page.locator('.view:visible').count(),1);
    assert.equal(await page.locator('.navigation a[aria-current=page]').count(),1);
    assert.equal(requests,beforeRequests,'navigation/details must not refetch data');
