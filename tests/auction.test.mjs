@@ -30,7 +30,7 @@ async function setup(){
 }
 test('pinned real EU PvP Alliance house and integer copper formatting; unknown and zero stay distinct',()=>{
  assert.equal(MARKET.house_id,110);assert.equal(MARKET.house_key,18);assert.equal(Auction.house({house_key:33,house_id:0,region:'eu',house_type:'unified'}),false);
- assert.equal(formatCopper(10000),'1 oro');assert.equal(formatCopper(4973),'49 argento 73 rame');assert.equal(formatCopper(282),'2 argento 82 rame');assert.equal(formatCopper(null),'Prezzo non disponibile');
+ assert.equal(formatCopper(73),'73 copper');assert.equal(formatCopper(123456),'12 gold 34 silver 56 copper');assert.equal(formatCopper(10000),'1 gold');assert.equal(formatCopper(4973),'49 silver 73 copper');assert.equal(formatCopper(282),'2 silver 82 copper');assert.equal(formatCopper(null),'Prezzo non disponibile');
  const base={item:{item_id:1,name:'Fixture'},current:{ts:new Date().toISOString(),min_unit:100,quantity:null}};
  assert.equal(Auction.quote(base).quantity,null);assert.equal(Auction.quote({...base,current:{...base.current,quantity:0}}).kind,'empty');assert.equal(Auction.quote({...base,current:{...base.current,min_unit:1.5}}).copper,null);
 });

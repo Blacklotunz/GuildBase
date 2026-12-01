@@ -39,6 +39,7 @@ jobs:
           python -m unittest discover -s tests -v
           node --test tests/dashboard.test.cjs
           node --test tests/shared.test.mjs
+          node --test tests/weekly.test.mjs
           node --test tests/accounts.test.mjs
           node --test tests/auction.test.mjs
           node --test tests/pages.test.cjs

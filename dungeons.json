@@ -41,7 +41,7 @@
       "source_updated_at": "2026-11-26"
     }
   },
-  "notes": "Fasce consigliate Forever: panoramica Blizzard per i nuovi dungeon; dati del client Forever documentati da Forever Mastery per quelli di ritorno. Non sono requisiti minimi di accesso. I completamenti sono conferme manuali condivise, conservate per 30 giorni.",
+  "notes": "Fasce consigliate Forever con provenienza nel catalogo. Completamento della gilda: boss finale verificato sconfitto, oppure conferma manuale. Le correzioni manuali prevalgono finché non scegli di nuovo il rilevamento automatico. I dati mancanti restano sconosciuti.",
   "dungeons": [
     {
       "id": "hall-of-thanes",
@@ -54,7 +54,18 @@
       "statistic_name": "Durgen Dirgehammer Kills (Hall of Thanes)",
       "zone": "Ironforge",
       "zone_source": "wowhead-instances",
-      "range_source": "blizzard-overview"
+      "range_source": "blizzard-overview",
+      "final_encounters": [
+        {
+          "statistic_id": 63573,
+          "statistic_name": "Durgen Dirgehammer Kills (Hall of Thanes)",
+          "verified": true,
+          "source": "https://forevermastery.com/en/dungeons/hall-of-thanes",
+          "checked_at": "2026-12-01",
+          "statistic_evidence": "Blizzard Forever profile statistics; probe 46470050574",
+          "rule": "positive_final_encounter_kills"
+        }
+      ]
     },
     {
       "id": "ruins-of-lordaeron",
@@ -67,7 +78,18 @@
       "statistic_name": "Rath'mael Kills (Ruins of Lordaeron)",
       "zone": "Tirisfal Glades",
       "zone_source": "wowhead-instances",
-      "range_source": "blizzard-overview"
+      "range_source": "blizzard-overview",
+      "final_encounters": [
+        {
+          "statistic_id": 63571,
+          "statistic_name": "Rath'mael Kills (Ruins of Lordaeron)",
+          "verified": true,
+          "source": "https://forevermastery.com/en/dungeons/ruins-of-lordaeron",
+          "checked_at": "2026-12-01",
+          "statistic_evidence": "Blizzard Forever profile statistics; probe 46470050574",
+          "rule": "positive_final_encounter_kills"
+        }
+      ]
     },
     {
       "id": "excavation-site-wetlands",
@@ -163,7 +185,20 @@
       "range_checked_at": "2026-12-01",
       "wowhead_url": "https://www.wowhead.com/forever/zone=2437/ragefire-chasm",
       "wowhead_source": "wowhead-instances",
-      "range_source_name": "Ragefire Chasm"
+      "range_source_name": "Ragefire Chasm",
+      "statistic_id": 15027,
+      "statistic_name": "Bazzalan kills (Ragefire Chasm)",
+      "final_encounters": [
+        {
+          "statistic_id": 15027,
+          "statistic_name": "Bazzalan kills (Ragefire Chasm)",
+          "verified": true,
+          "source": "https://forevermastery.com/en/dungeons/ragefire-chasm",
+          "checked_at": "2026-12-01",
+          "statistic_evidence": "Blizzard Forever profile statistics; probe 46470050574",
+          "rule": "positive_final_encounter_kills"
+        }
+      ]
     },
     {
       "id": "wailing-caverns",
@@ -182,7 +217,18 @@
       "range_checked_at": "2026-12-01",
       "wowhead_url": "https://www.wowhead.com/forever/zone=718/wailing-caverns",
       "wowhead_source": "wowhead-instances",
-      "range_source_name": "Wailing Caverns"
+      "range_source_name": "Wailing Caverns",
+      "final_encounters": [
+        {
+          "statistic_id": 15028,
+          "statistic_name": "Mutanus the Devourer kills (Wailing Caverns)",
+          "verified": true,
+          "source": "https://forevermastery.com/en/dungeons/wailing-caverns",
+          "checked_at": "2026-12-01",
+          "statistic_evidence": "Blizzard Forever profile statistics; probe 46470050574",
+          "rule": "positive_final_encounter_kills"
+        }
+      ]
     },
     {
       "id": "the-deadmines",
@@ -201,7 +247,18 @@
       "wowhead_source": "wowhead-instances",
       "range_source": "forever-client-ranges",
       "range_checked_at": "2026-12-01",
-      "range_source_name": "Deadmines"
+      "range_source_name": "Deadmines",
+      "final_encounters": [
+        {
+          "statistic_id": 63570,
+          "statistic_name": "Edwin VanCleef Kills (Deadmines)",
+          "verified": true,
+          "source": "https://forevermastery.com/en/dungeons/deadmines",
+          "checked_at": "2026-12-01",
+          "statistic_evidence": "Blizzard Forever profile statistics; probe 46470050574",
+          "rule": "positive_final_encounter_kills"
+        }
+      ]
     },
     {
       "id": "shadowfang-keep",
@@ -220,7 +277,18 @@
       "range_checked_at": "2026-12-01",
       "wowhead_url": "https://www.wowhead.com/forever/zone=209/shadowfang-keep",
       "wowhead_source": "wowhead-instances",
-      "range_source_name": "Shadowfang Keep"
+      "range_source_name": "Shadowfang Keep",
+      "final_encounters": [
+        {
+          "statistic_id": 1092,
+          "statistic_name": "Archmage Arugal kills (Shadowfang Keep)",
+          "verified": true,
+          "source": "https://forevermastery.com/en/dungeons/shadowfang-keep",
+          "checked_at": "2026-12-01",
+          "statistic_evidence": "Blizzard Forever profile statistics; probe 46470050574",
+          "rule": "positive_final_encounter_kills"
+        }
+      ]
     },
     {
       "id": "stormwind-stockade",
@@ -237,7 +305,18 @@
       "range_checked_at": "2026-12-01",
       "wowhead_url": "https://www.wowhead.com/forever/zone=717/the-stockade",
       "wowhead_source": "wowhead-instances",
-      "range_source_name": "Stormwind Stockades"
+      "range_source_name": "Stormwind Stockades",
+      "final_encounters": [
+        {
+          "statistic_id": 15029,
+          "statistic_name": "Bazil Thredd kills (Stormwind Stockade)",
+          "verified": true,
+          "source": "https://forevermastery.com/en/dungeons/stormwind-stockade",
+          "checked_at": "2026-12-01",
+          "statistic_evidence": "Blizzard Forever profile statistics; probe 46470050574",
+          "rule": "positive_final_encounter_kills"
+        }
+      ]
     },
     {
       "id": "blackfathom-deeps",
@@ -256,7 +335,18 @@
       "range_checked_at": "2026-12-01",
       "wowhead_url": "https://www.wowhead.com/forever/zone=719/blackfathom-deeps",
       "wowhead_source": "wowhead-instances",
-      "range_source_name": "Blackfathom Deeps"
+      "range_source_name": "Blackfathom Deeps",
+      "final_encounters": [
+        {
+          "statistic_id": 6137,
+          "statistic_name": "Aku'mai kills (Blackfathom Deeps)",
+          "verified": true,
+          "source": "https://forevermastery.com/en/dungeons/blackfathom-deeps",
+          "checked_at": "2026-12-01",
+          "statistic_evidence": "Blizzard Forever profile statistics; probe 46470050574",
+          "rule": "positive_final_encounter_kills"
+        }
+      ]
     },
     {
       "id": "gnomeregan",
@@ -275,7 +365,18 @@
       "range_checked_at": "2026-12-01",
       "wowhead_url": "https://www.wowhead.com/forever/zone=721/gnomeregan",
       "wowhead_source": "wowhead-instances",
-      "range_source_name": "Gnomeregan"
+      "range_source_name": "Gnomeregan",
+      "final_encounters": [
+        {
+          "statistic_id": 6140,
+          "statistic_name": "Mekgineer Thermaplugg kills (Gnomeregan)",
+          "verified": true,
+          "source": "https://forevermastery.com/en/dungeons/gnomeregan",
+          "checked_at": "2026-12-01",
+          "statistic_evidence": "Blizzard Forever profile statistics; probe 46470050574",
+          "rule": "positive_final_encounter_kills"
+        }
+      ]
     },
     {
       "id": "scarlet-monastery-graveyard",
@@ -362,7 +463,18 @@
       "range_checked_at": "2026-12-01",
       "wowhead_url": "https://www.wowhead.com/forever/zone=491/razorfen-kraul",
       "wowhead_source": "wowhead-instances",
-      "range_source_name": "Razorfen Kraul"
+      "range_source_name": "Razorfen Kraul",
+      "final_encounters": [
+        {
+          "statistic_id": 6139,
+          "statistic_name": "Charlga Razorflank kills (Razorfen Kraul)",
+          "verified": true,
+          "source": "https://forevermastery.com/en/dungeons/razorfen-kraul",
+          "checked_at": "2026-12-01",
+          "statistic_evidence": "Blizzard Forever profile statistics; probe 46470050574",
+          "rule": "positive_final_encounter_kills"
+        }
+      ]
     },
     {
       "id": "razorfen-downs",

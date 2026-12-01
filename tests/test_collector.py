@@ -5,7 +5,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from collector.collect import ApiResult, collect, empty_state, merge_member, public_projection, write_json, dungeon_statistics, prune_state, profile_details, equipment_list
+from collector.collect import ApiResult, collect, empty_state, merge_member, public_projection, write_json, dungeon_statistics, prune_state, profile_details, equipment_list, refresh_item_media
 
 
 NOW = datetime(2026, 11, 22, 12, 0, tzinfo=timezone.utc)
@@ -54,6 +54,34 @@ class FakeClient:
 
 
 class CollectorTests(unittest.TestCase):
+    def test_shared_item_media_cache_preserves_valid_url_timestamp_on_failure_and_expires(self):
+        from datetime import timedelta
+        state = self.first_state()
+        state['members']['102'] = copy.deepcopy(state['members']['101'])
+        url = 'https://render.worldofwarcraft.com/forever-eu/icons/56/133760.jpg'
+        class MediaClient:
+            calls = 0
+            fail = False
+            def get(self, path, namespace, locale):
+                self.calls += 1
+                return result({}, False) if self.fail else result({'id': 1, 'assets': [{'key': 'icon', 'value': url}]})
+        client = MediaClient()
+        diagnostics = []
+        refresh_item_media(state, client, NOW, 10, diagnostics)
+        self.assertEqual(client.calls, 1)
+        self.assertEqual(state['item_media']['1']['url'], url)
+        original = state['item_media']['1']['observed_at']
+        refresh_item_media(state, client, NOW + timedelta(days=1), 10, diagnostics)
+        self.assertEqual(client.calls, 1)
+        client.fail = True
+        refresh_item_media(state, client, NOW + timedelta(days=8), 10, diagnostics)
+        self.assertEqual(state['item_media']['1']['url'], url)
+        self.assertEqual(state['item_media']['1']['observed_at'], original)
+        self.assertEqual(diagnostics[-1]['outcome'], 'optional_unavailable')
+        self.assertNotIn('Authorization', str(diagnostics))
+        prune_state(state, NOW + timedelta(days=31), 30)
+        self.assertNotIn('1', state['item_media'])
+
     def test_optional_profile_fields_do_not_infer_xp_or_specialization(self):
         stamp = '2026-11-22T12:00:00Z'
         fields = profile_details({'race': {'id': 3, 'name': 'Dwarf'}, 'gender': {'type': 'MALE'}, 'experience': 53039,
@@ -85,9 +113,10 @@ class CollectorTests(unittest.TestCase):
             {'id':15027,'name':'Bazzalan','quantity':5},
             {'id':63570,'name':'Localized or changed name','quantity':9}]}]}]}
         evidence=dungeon_statistics(payload,'2026-11-30T17:00:00Z')
-        self.assertEqual(len(evidence),1)
+        self.assertEqual(len(evidence),2)
         self.assertEqual(evidence[0]['dungeon_id'],'hall-of-thanes')
         self.assertEqual(evidence[0]['kind'],'boss_statistic')
+        self.assertEqual(evidence[1]['count'],0)
         self.assertNotIn('completed', evidence[0])
         self.assertEqual(evidence[0]['source_updated_at'],'2026-11-23T10:04:04Z')
 

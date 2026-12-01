@@ -1,21 +1,53 @@
-# Il Magazzino — tracker Forever EU PvP
+# Il Magazzino (MAGAZ)
 
-Pagina mobile-first, collector Python e workflow GitHub Actions per mostrare livello, classe, professioni e cambiamenti recenti della gilda. Il frontend è statico e non richiede login. Nessun dato dimostrativo viene pubblicato nel sito reale.
+Personal WoW Forever EU PvP guild app: [open MAGAZ](https://guildbase-api.personal-migration.workers.dev/app/).
+The [public dashboard](https://mbarisione.github.io/GuildBase/) opens the personal Worker for account features.
+Hosting is the personal Cloudflare Worker + D1 and GitHub Pages; no company or ChatGPT Sites infrastructure.
 
-## Configurazione
+## Using the app
 
-Per Dungeon, Calendario, inviti, recupero e gestione del servizio personale: [guida al servizio condiviso](docs/shared-service.md). Il frontend è consultabile senza login; le operazioni condivise richiedono un invito personale.
+Sign in with **Connettiti a Battle.net**. Identity login and Forever character-ownership discovery are separate checks.
+Only verified owned characters in the current guild roster can be used for writes. Choose one displayed character in
+**Il mio piggì**. Existing `mainId` preferences are preserved and synchronized across devices; alts remain selectable.
+The header account name opens **Esci**; account details also offer logout from all devices. No invite or organizer key is required.
 
-Richiede Python 3.11+ e un client Blizzard registrato. Imposta le credenziali solo nell’ambiente locale o nei GitHub Secrets:
+All eight original hash routes remain supported:
 
-```powershell
-$env:BLIZZARD_CLIENT_ID = "..."
-$env:BLIZZARD_CLIENT_SECRET = "..."
-```
+| View | Route | Purpose |
+| --- | --- | --- |
+| Casa | `#home` | Displayed character and today's observed gains, Europe/Rome |
+| Il mio piggì | `#characters` | Character choice, professions, equipment and observed progress |
+| Cosa combiniamo | `#news` | Retained guild progress feed |
+| I ragazzi | `#guild` | Current display/explicit player associations; read-only member details |
+| Professioni | `#professions` | Primary/secondary skills, top three scores and accessible character names |
+| Istanzie | `#dungeons` | Recommended ranges and effective automatic/manual completion filters |
+| Quando? | `#calendar` | Seven Rome dates, future departures and role-based bookings |
+| Smazzi | `#auction` | Forever EU PvP Alliance search and account-synchronized favorites |
 
-Non inserire mai token nel repository, nei log o nel frontend. I percorsi Forever sono ancora non documentati ufficialmente; la [verifica delle fonti](docs/source-verification.md) distingue i controlli reali da quelli bloccati.
+Italian interface and official English game names (`en_US`), cream/dark themes, sticky mobile navigation,
+and home-screen manifest. There is no offline cache of authenticated data. Missing values are never shown as zero.
 
-## Primo avvio
+## Current rules
+
+- **Weekly proposals:** six per Battle.net account, Monday 00:00 Europe/Rome through the next Monday.
+  DST-aware, counted by creation time; cancellations still count, joining does not. Atomic guards and idempotent retries remain in D1.
+- **Calendar:** today plus six local dates; Tue/Thu/Sat/Sun at 21:00 and 23:00. Times are starts, not fixed durations.
+  Future bookings remain stored and enter the window automatically. First proposer chooses the instance.
+- **Completion:** a positive count for a verified final encounter of that exact Forever instance, or a retained manual confirmation.
+  Ten of 35 instances have verified encounter/statistic mappings. Missing statistics remain unknown.
+  Explicit manual exclusion wins over subsequent scans until automatic detection is explicitly restored.
+  Observation time is never presented as the date of a historical run.
+- **Equipment icons:** shared item-ID media cache populated by the collector, verified Forever media URLs, compact fallback on failure.
+  No item metadata requests occur when opening character details.
+- **Auction:** pinned Forever AH key 18 / Blizzard house 110, EU PvP Alliance. Integer copper per unit;
+  display uses gold/silver/copper. Shared 15-minute checks preserve source timestamps and last valid quotes.
+
+[Final release audit and coverage](docs/v1-release.md) records sources, unresolved mappings and acceptance evidence.
+[Battle.net implementation](docs/battlenet-accounts.md) covers sessions and secure setup.
+
+## Local development and checks
+
+Python 3.11+ and Node 24 (SQLite tests). From the repository root:
 
 ```powershell
 python -m collector.collect
@@ -23,90 +55,49 @@ python scripts/build.py
 python -m http.server 8080 --directory dist
 ```
 
-Apri `http://localhost:8080`. Alla prima scansione valida compare subito il roster e non viene creato alcun evento. Gli eventi nascono solo dal confronto con una scansione successiva.
-
-## Test
+Without configured Blizzard credentials the collector reports a blocker; it does not invent a roster.
+Use `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET` in the same shell for collection; never put values in Git or chat.
+`python scripts/configure_battlenet.py` provides hidden local prompts for the Worker's login credentials.
 
 ```powershell
 python -m unittest discover -s tests -v
-node --test tests/dashboard.test.cjs
+node --test tests/dashboard.test.cjs tests/shared.test.mjs tests/accounts.test.mjs tests/auction.test.mjs tests/weekly.test.mjs tests/pages.test.cjs
+node backend/build.mjs
+python scripts/build.py
+python scripts/validate_site.py
+node tests/accounts-browser.cjs
 ```
 
-La suite copre: prima scansione, aumento di livello e professione, scansione identica, errore parziale e fonte irraggiungibile. I fixture sono sintetici e rimangono dentro `tests/`.
+Browser checks require `playwright-core` through `NODE_PATH`, Edge and OpenSSL. They use isolated HTTPS, D1 and OAuth fixtures.
+`node tests/published-shared.cjs` and `node tests/published-ui.cjs` are read-only production checks.
+Fixtures never enter production data. Viewport/touch emulation does not replace a physical-phone check.
 
-## Bacheca e professioni
+## Personal deployment
 
-### Sette viste
+1. Keep `backend/wrangler.toml` local and ignored. Its model is `backend/wrangler.example.toml`.
+   Verify the personal Cloudflare account with Wrangler; retain the existing Worker name, D1 ID, domain and OAuth callback.
+2. Apply pending additive D1 migrations **before** deploying a Worker that reads them:
 
-- **Home**: principale scelto esplicitamente e incrementi odierni dei soli personaggi selezionati. Nessuna attività viene inventata quando manca lo storico.
-- **I miei personaggi**: selezione multipla, modifica del principale e dettagli di primarie, secondarie ed equipaggiamento. La preferenza v2 mantiene la chiave locale precedente e migra le selezioni v1, inclusi ID numerici.
-- **Novità della gilda**: incrementi osservati dell’intera gilda, dal più recente, con giorni precedenti inclusi nello storico disponibile.
-- **Panoramica gilda**: gruppi condivisi con principale e alt espandibili; tutti gli altri restano in “Personaggi da associare”.
-- **Professioni**: punteggi dell’intera gilda, primi a pari merito e classifiche espandibili.
-- **Dungeon**: catalogo Forever con fonti, consigli per il principale, evidenze automatiche di boss e conferme manuali condivise e correggibili.
-- **Calendario**: agenda condivisa delle prossime quattro settimane in Europe/Rome, con un gruppo da cinque per orario e posti atomici per ruolo.
-
-La navigazione usa hash relativi (ad esempio `/GuildBase/#guild`), supporta tastiera e indietro/avanti e non esegue nuove richieste Blizzard. Il build aggiunge una versione agli URL CSS/JS per ridurre incompatibilità tra file memorizzati nel browser e HTML aggiornato.
-
-### Associazioni condivise
-
-`players.json` è una configurazione condivisa, separata dal localStorage. Inizialmente `players` è vuoto: non sono state dedotte associazioni personali. Aggiungi solo gruppi confermati, usando questo schema (i valori sono segnaposto):
-
-```json
-{
-  "version": 1,
-  "players": [{
-    "id": "identificatore-giocatore",
-    "nickname": "Nickname confermato",
-    "character_ids": ["ID_PRINCIPALE", "ID_ALT"],
-    "main_character_id": "ID_PRINCIPALE"
-  }]
-}
+```powershell
+npx.cmd --yes wrangler@4 d1 migrations list guildbase --remote --config backend/wrangler.toml
+npx.cmd --yes wrangler@4 d1 migrations apply guildbase --remote --config backend/wrangler.toml
+npx.cmd --yes wrangler@4 deploy --config backend/wrangler.toml
 ```
 
-Il build verifica ID giocatore unici, un solo gruppo per personaggio e appartenenza del principale al gruppo. Copia la configurazione in `dist/data/players.json`. Se un personaggio lascia il roster, non viene inventato un sostituto del principale condiviso. Gli ID configurati non cambiano le osservazioni Blizzard.
+3. Verify the Worker, merge the checked branch, then dispatch **Aggiorna tracker** on `main` in GitHub Actions.
+   It restores comparison state, collects, retains diagnostics, validates the public bundle and publishes Pages.
+   Pages uses GitHub Actions. Repository secrets: `BLIZZARD_CLIENT_ID`, `BLIZZARD_CLIENT_SECRET`.
+   [Secret settings](https://github.com/mbarisione/GuildBase/settings/secrets/actions).
+4. Check both the published `/GuildBase/` and normal authenticated `/app/` paths. Never publish state, credentials or D1 dumps.
 
-L’interfaccia resta italiana; il collector richiede i dati di gioco con locale `en_US`. Professioni e classi vengono normalizzate per ID anche per osservazioni storiche localizzate. I vecchi nomi di oggetti non traducibili senza un nuovo recupero sono mostrati con il loro ID originale (`Item #…`); i nuovi cambi mostrano i nomi inglesi recuperati dalla fonte.
+Collection is scheduled every three hours (`17 */3 * * *`), with overlapping runs serialized. Usable partial scans publish;
+authentication failures, source outages and unusable output preserve the last working dashboard. State lives in the
+`guildbase-state` artifact, expires after seven days and is replaced after successful recovery. The cloud state TTL is
+23 days plus at most seven days in artifact storage; old observations and old artifact copies are actually removed.
+Failed refreshes retain valid values and their original observation timestamps. Public events cover seven days.
 
-“Cosa è cambiato oggi” filtra gli incrementi osservati per il giorno di Europe/Rome, inclusa l’ora legale. Le variazioni confrontano osservazioni valide successive, anche attraverso mezzanotte o errori intermedi. La prima osservazione è una baseline. Le professioni secondarie sono incluse e il confronto avviene per ID, non per nome tradotto. Non vengono inventati orari di gioco.
-
-“I miei personaggi” salva gli ID scelti soltanto nel localStorage del browser. È possibile scegliere più personaggi, modificare o rimandare la selezione. Il livello più alto è solo un suggerimento iniziale: puoi scegliere esplicitamente un altro principale. A parità di livello il suggerimento si ordina per nome, poi ID. Non è una verifica di proprietà né un collegamento tra account.
-
-La scheda “Professioni” usa soltanto il JSON già caricato e include tutta la gilda: primarie, secondarie, tutti i primi a pari merito e classifiche per punteggio attuale. Valori sconosciuti e zero restano distinti; le osservazioni conservate o più vecchie di sei ore sono segnalate come non aggiornate. I personaggi senza dati disponibili non sono dichiarati privi di professioni.
-
-Verifica browser: installa `playwright-core` in un ambiente di test, rendilo disponibile tramite `NODE_PATH` ed esegui `node tests/browser.cjs`. Usa Microsoft Edge già installato (o `EDGE_EXECUTABLE`) e il build sotto `/GuildBase/`, con fixture serviti solo su loopback. Controlla onboarding, scelta del principale, modifica/reload, tastiera, cinque viste, dettagli, classifiche, raggruppamenti e layout a 320, 390 e 1440 px. Usa `LIVE_URL=https://mbarisione.github.io/GuildBase/` per ripetere il percorso principale contro la pubblicazione reale; `QA_SCREENSHOT_DIR` sceglie la cartella degli screenshot. Fixture di attività e associazioni rimangono nei test e non vengono pubblicati.
-
-## Aggiornamento e pubblicazione
-
-Il workflow `.github/workflows/update.yml` parte manualmente oppure al minuto 17 ogni tre ore. Se questo progetto viene mantenuto come repository autonomo, abilita GitHub Pages con sorgente **GitHub Actions** e crea i secret `BLIZZARD_CLIENT_ID` e `BLIZZARD_CLIENT_SECRET`.
-
-Lo stato necessario al confronto vive nell’artifact Actions `guildbase-state`, escluso da Git. Ogni esecuzione ripristina lo stato precedente, salva una nuova copia ed elimina le copie precedenti dopo il salvataggio. L’artifact scade dopo 7 giorni anche se il workflow si ferma: un’interruzione più lunga richiede una nuova baseline. Per lasciare spazio alla scadenza dello storage, il percorso cloud elimina osservazioni dopo 23 giorni (23 + 7 = massimo 30). Professioni ed equipaggiamento scadono secondo la propria data, anche se il roster continua ad aggiornarsi. Le copie pubblicabili hanno retention di un giorno.
-
-Le scansioni parziali con roster utilizzabile vengono pubblicate. Autenticazione fallita, sorgente irraggiungibile o output non valido mantengono online l’ultima versione; stato e diagnostica delle richieste restano nell’artifact. Nessun corpo di risposta, header di autorizzazione o token entra nella diagnostica. Un gruppo concurrency unico serializza raccolta, salvataggio e pubblicazione. Solo il ramo predefinito può eseguire questo flusso.
-
-Il bundle pubblico è verificato con `python scripts/validate_site.py`: contiene HTML/CSS/JS, favicon, `service.json` e i tre JSON di roster, associazioni e catalogo. I percorsi relativi funzionano anche sotto `/GuildBase/`. Il JSON non include stato operativo e diagnostica privata. I valori validi conservati mantengono la data originaria.
-
-### Attivazione GitHub Pages
-
-1. Scegli proprietario e visibilità del repository prima della creazione. GitHub Pages da repository privati dipende dal piano dell’account; il sito pubblicato può essere pubblico anche con sorgenti private.
-2. Pubblica solo il codice: `state/`, `dist/` e credenziali sono ignorati. In Settings → Pages scegli **GitHub Actions**.
-3. In Settings → Secrets and variables → Actions crea `BLIZZARD_CLIENT_ID` e `BLIZZARD_CLIENT_SECRET` (URL: `https://github.com/OWNER/REPO/settings/secrets/actions`).
-4. In Actions → Aggiorna tracker esegui **Run workflow** sul ramo predefinito. Verifica artifact di stato, deploy riuscito e URL restituito dal job. Una seconda esecuzione verifica ripristino e confronto; poi controlla una vera esecuzione pianificata.
-
-Le schedulazioni GitHub possono subire ritardi; nei repository pubblici inattivi GitHub può disabilitarle. Controlla gli avvisi Actions. Se nessuna pubblicazione riesce per 30 giorni, rimuovi temporaneamente il sito da Settings → Pages: Pages non applica automaticamente il TTL ai file già pubblicati. La retention degli artifact non elimina il sito online. In caso di richiesta di cancellazione, rimuovi il personaggio dalla raccolta prima di rilanciare, elimina gli artifact di stato e quelli Pages precedenti e ripubblica; se necessario disattiva Pages fino al completamento.
-
-Il backend personale usa Cloudflare Workers e D1. La procedura di attivazione e trasferimento dei dati è nella [guida al servizio condiviso](docs/shared-service.md).
-
-Per modificare frequenza, gilda, locale o retention aggiorna `config.json`; per cambiare la cadenza aggiorna anche il cron del workflow.
-
-## Limiti attuali
-
-- Senza credenziali Blizzard il sito resta deliberatamente vuoto e dichiara il blocco: non inventa i 13 membri.
-- AOTC non viene interrogato dal collector perché i controlli diretti hanno ricevuto `429` e non è stato possibile verificare un accesso automatizzato consentito.
-- Le statistiche dei boss sono evidenze, non certificazioni di un percorso completo. Le conferme manuali sono separate e dichiarate come tali.
-- Il primo evento reale richiede due scansioni valide e omogenee.
-
-
-## Accesso Battle.net
-
-[Guida account](docs/battlenet-accounts.md): login sul Worker personale, propriet? Forever EU verificata e principale/preferenze sincronizzati. Nessun organizzatore: chi propone per primo sceglie il dungeon; ogni account pu? pubblicare sei proposte in una finestra mobile di 14 giorni, incluse quelle annullate.
+D1 keeps accounts/preferences, sessions and transactional booking data separately. Groups, positive confirmations,
+audit and command records expire after 30 days. Negative completion corrections are user preferences, not re-dated
+Blizzard observations; character-association deletion cascades them. Collector icon caches obey state retention.
+If no publication succeeds for 30 days, disable Pages until refreshed: static hosting does not expire its files automatically.
+The Worker cron also performs cleanup. See [current shared-service operations](docs/shared-service.md).
