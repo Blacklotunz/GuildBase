@@ -76,9 +76,11 @@ async function drain(env,now=new Date()){
   await env.DB.prepare("UPDATE telegram_outbox SET message_id=?,delivered_version=?,state=CASE WHEN version=? THEN 'synced' ELSE 'pending' END,last_error=NULL,attempts=0,next_at=? WHERE proposal_id=? AND EXISTS(SELECT 1 FROM telegram_control WHERE id=1 AND lease_token=?)").bind(result.message_id,job.version,job.version,ms+Date.now()-started+3200,p.id,token).run();return {state:'delivered'};
  }catch(error){
   const owns=await env.DB.prepare('SELECT id FROM telegram_control WHERE id=1 AND lease_token=?').bind(token).first();if(!owns)return {state:'lease_lost'};
-  const reason=error.reason||'source_unavailable',http=error.status||null;let state='pending',delay=Math.min(3600,2**Math.min(10,job?.attempts||0)*30);
+  const reason=error.reason||(attempted?'delivery_unconfirmed':'source_unavailable'),http=error.status||null;let state='pending',delay=Math.min(3600,2**Math.min(10,job?.attempts||0)*30);
   if(['permission_denied','chat_not_authorized','destination_changed','message_missing','request_rejected'].includes(reason))state='blocked';
-  if(attempted&&method==='sendMessage'&&['transport_ambiguous','response_ambiguous'].includes(reason))state='ambiguous';
+  // Persistence can fail after Telegram accepted the message too. Only an explicit
+  // rejection is safe to retry; every other unknown first-send outcome must pause.
+  if(attempted&&method==='sendMessage'&&!['rate_limited','permission_denied','request_rejected'].includes(reason))state='ambiguous';
   if(reason==='rate_limited'){delay=error.retry;await env.DB.prepare('UPDATE telegram_control SET next_at=MAX(next_at,?) WHERE id=1').bind(ms+Date.now()-started+delay*1000).run();}
   if(['permission_denied','chat_not_authorized'].includes(reason))await env.DB.prepare('UPDATE telegram_control SET paused=1 WHERE id=1').run();
   if(job){if(job.attempts>=7&&state==='pending')state='blocked';await env.DB.prepare('UPDATE telegram_outbox SET state=?,next_at=?,last_error=? WHERE proposal_id=?').bind(state,ms+Date.now()-started+delay*1000,JSON.stringify({reason,http_status:http,observed_at:now.toISOString()}),job.proposal_id).run();}

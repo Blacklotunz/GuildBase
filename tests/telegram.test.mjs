@@ -42,6 +42,11 @@ test('ambiguous first send and interrupted first send never blindly duplicate a 
   if(variant==='crash')await s.env.DB.prepare("UPDATE telegram_outbox SET state='sending'").run();await s.drain();assert.equal((await s.job()).state,'ambiguous');await s.reserve(1,'healer');await s.drain(500);assert.equal((await s.job()).state,'ambiguous');assert.equal(s.calls.filter(c=>c.method==='sendMessage').length,variant==='crash'?0:1);assert.doesNotMatch((await s.job()).last_error||'',/SECRET|token|Authorization/);
  }finally{s.close();}}
 });
+test('a D1 acknowledgement failure after accepted send cannot cause another announcement',async()=>{
+ const s=await setup();try{await s.propose();const prepare=s.env.DB.prepare;let fail=true;s.env.DB.prepare=(...args)=>{const statement=prepare(...args);if(args[0].startsWith('UPDATE telegram_outbox SET message_id='))return {bind(...values){const bound=statement.bind(...values);return {...bound,async run(){if(fail){fail=false;throw Error('private database details');}return bound.run();}};}};return statement;};
+  assert.equal((await s.drain()).state,'ambiguous');assert.equal(s.messages.size,1);assert.equal((await s.job()).state,'ambiguous');assert.match((await s.job()).last_error,/delivery_unconfirmed/);assert.doesNotMatch((await s.job()).last_error,/private database/);await s.reserve(1,'healer');await s.drain(500);assert.equal(s.calls.filter(c=>c.method==='sendMessage').length,1);
+ }finally{s.close();}
+});
 test('rate limit respects retry_after, edits recover from outage, permissions pause and deleted messages block',async()=>{
  const s=await setup();try{await s.propose();let once=true;s.setFail(method=>{if(method==='sendMessage'&&once){once=false;return Response.json({ok:false,error_code:429,parameters:{retry_after:120}},{status:429});}});await s.drain();assert.equal((await s.job()).state,'pending');let calls=s.calls.length;await s.drain(30);assert.equal(s.calls.length,calls);await s.drain(100);assert.equal((await s.job()).state,'synced');
   await s.reserve(1,'healer');s.setFail(method=>method==='editMessageText'?new Response('{}',{status:503}):null);await s.drain();assert.equal((await s.job()).state,'pending');s.setFail(null);await s.drain(61);assert.equal((await s.job()).state,'synced');assert.equal(s.messages.size,1);
