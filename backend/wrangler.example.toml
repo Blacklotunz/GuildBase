@@ -12,6 +12,8 @@ LEGACY_AUTH_ENABLED = "false"
 ORGANIZERS_ENABLED = "false"
 PROPOSAL_LIMIT = "6"
 PROPOSAL_PERIOD = "calendar_week"
+TELEGRAM_ENABLED = "false"
+TELEGRAM_CHAT_TYPE = "supergroup"
 PROPOSAL_LIMIT_SCOPE = "account"
 
 [assets]
@@ -30,4 +32,4 @@ database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
 
 [triggers]
-crons = ["31 */3 * * *"]
+crons = ["31 */3 * * *", "* * * * *"]

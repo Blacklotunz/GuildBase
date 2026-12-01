@@ -1,5 +1,7 @@
 # MAGAZ first release audit - 2026-12-01
 
+Follow-up: [v1.1 release, Telegram setup and fresh Moon Nez evidence](v1.1-release.md).
+
 ## Production behavior
 
 Eight routes and current Italian tab names are unchanged. Mobile navigation is an app-styled disclosure inside
