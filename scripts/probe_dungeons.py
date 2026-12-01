@@ -17,6 +17,45 @@ def main():
     except Exception:
         raise SystemExit('Authentication failed; no credentials logged')
     observations = []
+    if os.environ.get('PROBE_DATASET') == 'moon-audit':
+        import urllib.parse
+        from collector.collect import display_name, slugify
+        roster = client.get('/data/wow/guild/il-magazzino/roster', config['namespace'], 'en_US')
+        rows = []
+        for entry in (roster.data or {}).get('members', []):
+            character = entry.get('character') or {}
+            name = display_name(character)
+            if name not in ('Moon Nez', 'Wazza Gana'):
+                continue
+            links = []
+            def visit(value):
+                if isinstance(value, dict):
+                    for key, child in value.items():
+                        if key == 'href' and isinstance(child, str):
+                            parsed = urllib.parse.urlsplit(child)
+                            if parsed.hostname == 'eu.api.blizzard.com' and parsed.path.startswith('/profile/wow/character/'):
+                                links.append(parsed.path)
+                        else:
+                            visit(child)
+                elif isinstance(value, list):
+                    for child in value:
+                        visit(child)
+            visit(entry)
+            built = '/profile/wow/character/' + slugify(name)
+            rows.append({'id': character.get('id'), 'name': name, 'level': character.get('level'),
+                         'character_keys': list(character), 'supplied_paths': links, 'collector_path': built})
+            for base in dict.fromkeys([built] + links):
+                for suffix in ('', '/professions', '/equipment', '/achievements/statistics'):
+                    response = client.get(base + suffix, config['namespace'], 'en_US')
+                    data = response.data or {}
+                    observations.append({'name': name, 'endpoint': base + suffix, 'http_status': response.status,
+                                         'returned_id': data.get('id') or data.get('character', {}).get('id'),
+                                         'keys': list(data), 'checked_at': iso(utc_now())})
+        write_json(Path('state/dungeon-probe.json'), {'roster_http_status': roster.status, 'roster_rows': rows,
+                                                    'host': 'eu.api.blizzard.com', 'namespace': config['namespace'],
+                                                    'locale': 'en_US', 'observations': observations})
+        print('Moon/control audit complete; selected public identifiers only; no baseline changed.')
+        return
     if os.environ.get('PROBE_DATASET') == 'item-media':
         for item_id in (4326, 5193, 271098, 273025, 273805, 273825, 7048):
             endpoint = f'/data/wow/media/item/{item_id}'
