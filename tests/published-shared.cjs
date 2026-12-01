@@ -1,4 +1,5 @@
 // Read-only live acceptance: no test participants or reservations in production.
+const {go}=require('./ui-journey.cjs');
 const {chromium}=require('playwright-core'),assert=require('node:assert/strict'),path=require('node:path');
 (async()=>{
  const url=process.env.LIVE_URL||'https://mbarisione.github.io/GuildBase/';
@@ -9,13 +10,13 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
   const response=page.waitForResponse(r=>r.url().includes('data/site.json')).then(r=>r.json());
   await page.goto(url+'#dungeons',{waitUntil:'networkidle'});const data=await response;assert.equal(await page.locator('.navigation a').count(),8);await page.locator('.dungeon-card').first().waitFor();
   assert.equal(await page.locator('.dungeon-card').count(),35);assert.equal(await page.locator('#dungeon-recommendation').getByRole('button',{name:'Cambia personaggio'}).count(),1);
-  await page.locator('#dungeon-recommendation').getByRole('button',{name:'Cambia personaggio'}).click();const main=data.members.find(m=>m.slug==='muriz-zone');assert.ok(main);await page.locator(`#selection-options input[value="${main.id}"]`).check();await page.getByRole('button',{name:'Salva selezione',exact:true}).click();await page.getByRole('link',{name:'Dungeon',exact:true}).click();assert.match(await page.locator('#dungeon-recommendation').innerText(),new RegExp(main.name));
+  await page.locator('#dungeon-recommendation').getByRole('button',{name:'Cambia personaggio'}).click();const main=data.members.find(m=>m.slug==='muriz-zone');assert.ok(main);await page.locator(`#selection-options input[value="${main.id}"]`).check();await page.getByRole('button',{name:'Salva selezione',exact:true}).click();await go(page,'dungeons');assert.match(await page.locator('#dungeon-recommendation').innerText(),new RegExp(main.name));
   const hidden=await page.evaluate(()=>shared.snapshot?.hidden_character_ids||[]);const visible=data.members.filter(m=>!hidden.includes(String(m.id)));const expected=visible.flatMap(m=>(m.dungeon_evidence||[]).filter(e=>e.dungeon_id==='hall-of-thanes').map(e=>({member:m,evidence:e})));
   await page.getByRole('button',{name:'Apri Hall of Thanes',exact:true}).focus();await page.keyboard.press('Enter');await page.locator('#shared-dialog[open]').waitFor();assert.equal(await page.locator('.evidence-list li').count(),visible.length);
   for(const e of expected){const row=page.locator('.evidence-list li').filter({hasText:e.member.name+' · '});assert.match(await row.innerText(),new RegExp(': '+e.evidence.count));}
   assert.match(await page.locator('#shared-content').innerText(),/non prova il completamento/);await page.keyboard.press('Escape');
   if(process.env.QA_SCREENSHOT_DIR){await page.locator('#content').focus();await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:path.join(process.env.QA_SCREENSHOT_DIR,`guildbase-live-dungeons-${width}.png`)});}
-  await page.getByRole('link',{name:'Calendario',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#agenda-status').textContent.includes('Gruppi condivisi aggiornati'));
+  await go(page,'calendar');await page.waitForFunction(()=>document.querySelector('#agenda-status').textContent.includes('Gruppi condivisi aggiornati'));
   assert.equal(await page.locator('#agenda-list .group-card').count(),32);await page.getByRole('button',{name:'Aggiorna gruppi',exact:true}).click();await page.waitForFunction(()=>!document.querySelector('#refresh-agenda').disabled);assert.match(await page.locator('#agenda-status').innerText(),/Gruppi condivisi aggiornati/);
   assert.equal(await page.locator('#participant-panel').getByRole('button',{name:'Accedi con Battle.net',exact:true}).count(),1);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);if(process.env.QA_SCREENSHOT_DIR){await page.locator('#content').focus();await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:path.join(process.env.QA_SCREENSHOT_DIR,`guildbase-live-calendar-${width}.png`)});}
