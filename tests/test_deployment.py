@@ -72,6 +72,7 @@ class DeploymentTests(unittest.TestCase):
             for name in ('index.html', 'app.js', 'styles.css', 'favicon.svg', 'service.json', 'logo-light.svg', 'logo-dark.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest'):
                 shutil.copy2(ROOT / 'web' / name, root / name)
             (root / 'data').mkdir()
+            shutil.copytree(ROOT / 'web/assets', root / 'assets')
             shutil.copy2(ROOT / 'tests/fixtures/site.json', root / 'data/site.json')
             shutil.copy2(ROOT / 'players.json', root / 'data/players.json')
             shutil.copy2(ROOT / 'dungeons.json', root / 'data/dungeons.json')

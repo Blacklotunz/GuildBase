@@ -83,3 +83,14 @@ test('profession rankings include secondary skills, ties, localized names, unkno
 });
 
 test('display filtering preserves source roster, history and unknown IDs',()=>{const {displayedData}=require('../web/app.js');const data={members:[{id:1},{id:2}],events:[{member_id:2}]};assert.deepEqual(displayedData(data,['2','999']).members,[{id:1}]);assert.equal(data.members.length,2);assert.equal(displayedData(data,['2']).events,data.events);});
+
+test('XP needs a verified current-level numerator and denominator; missing is never zero',()=>{
+ const {reliableXP}=require('../web/app.js');
+ for(const experience of [53039,null,{current:0,max:100},{verified:true,current:3,max:100,level:27},{verified:true,current:3,max:0,level:26}])assert.equal(reliableXP({level:26,experience}),null);
+ const experience={verified:true,current:0,max:100,level:26};assert.equal(reliableXP({level:26,experience}),experience);
+});
+test('top-three cutoff is stable for tied scores, including localized professions',()=>{
+ const members=['Zed','Ada','Ben','Cal'].map((name,i)=>({name,id:String(i),primary_professions:[{id:164,name:i?'Blacksmithing':'Forgiatura',current:100,max:150}]}));
+ assert.deepEqual(professionGroups({members}).at(0).people.slice(0,3).map(p=>p.name),['Ada','Ben','Cal']);
+ assert.deepEqual(professionGroups({members:members.reverse()}).at(0).people.slice(0,3).map(p=>p.name),['Ada','Ben','Cal']);
+});

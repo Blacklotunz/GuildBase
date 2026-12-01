@@ -5,7 +5,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from collector.collect import ApiResult, collect, empty_state, merge_member, public_projection, write_json, dungeon_statistics, prune_state
+from collector.collect import ApiResult, collect, empty_state, merge_member, public_projection, write_json, dungeon_statistics, prune_state, profile_details, equipment_list
 
 
 NOW = datetime(2026, 11, 22, 12, 0, tzinfo=timezone.utc)
@@ -54,6 +54,30 @@ class FakeClient:
 
 
 class CollectorTests(unittest.TestCase):
+    def test_optional_profile_fields_do_not_infer_xp_or_specialization(self):
+        stamp = '2026-11-22T12:00:00Z'
+        fields = profile_details({'race': {'id': 3, 'name': 'Dwarf'}, 'gender': {'type': 'MALE'}, 'experience': 53039,
+                                 'specializations': {'key': {'href': '/specializations'}}}, stamp)
+        self.assertEqual(fields, {'race': {'id': 3, 'name': 'Dwarf', 'observed_at': stamp},
+                                 'gender': {'type': 'MALE', 'observed_at': stamp}})
+        state = self.first_state()
+        state['members']['101'].update(fields)
+        merge_member(state, MEMBER, '2026-11-23T12:00:00Z', result({}, False), result({}, False), profile_ok=False)
+        projected = public_projection(state, CONFIG, NOW, 'partial', '')['members'][0]
+        self.assertEqual(projected['race']['observed_at'], stamp)
+        self.assertNotIn('experience', projected)
+        self.assertNotIn('specialization', projected)
+        state['members']['101']['last_seen_at'] = '2027-01-01T12:00:00Z'
+        prune_state(state, datetime(2027, 1, 1, tzinfo=timezone.utc), 30)
+        self.assertNotIn('race', state['members']['101'])
+
+    def test_equipment_required_level_is_not_item_level(self):
+        payload = {'equipped_items': [{'slot': {'type': 'HEAD'}, 'item': {'id': 1}, 'name': 'Azure Silk Hood',
+                                      'requirements': {'level': {'value': 24}}}]}
+        self.assertNotIn('item_level', equipment_list(payload)[0])
+        payload['equipped_items'][0]['level'] = {'value': 29}
+        self.assertEqual(equipment_list(payload)[0]['item_level'], 29)
+
     def test_dungeon_evidence_is_strict_boss_mapping_not_completion(self):
         payload={'categories':[{'sub_categories':[{'statistics':[
             {'id':63573,'name':'Durgen Dirgehammer Kills (Hall of Thanes)','quantity':1.0,'last_updated_timestamp':1795428244000},

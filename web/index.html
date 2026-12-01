@@ -17,31 +17,32 @@
 <body>
   <a class="skip-link" href="#content">Vai al contenuto</a>
   <header class="site-header">
-    <div class="brand"><img class="magaz-logo logo-light" src="logo-light.svg" width="76" height="96" alt="MAGAZ"><img class="magaz-logo logo-dark" src="logo-dark.svg" width="76" height="96" alt="MAGAZ"><div><a href="#home">MAGAZ</a><p>Forever · EU · PvP</p></div></div>
-    <div class="refresh"><button id="theme-toggle" class="button quiet" type="button" aria-label="Cambia tema">Tema</button><strong id="roster-count">— personaggi</strong><span id="refresh-date">Caricamento…</span><a id="bnet-entry" class="button quiet" href="#account">Accedi con Battle.net</a></div>
+    <div class="brand"><img class="magaz-logo logo-light" src="logo-light.svg" width="76" height="96" alt="MAGAZ"><img class="magaz-logo logo-dark" src="logo-dark.svg" width="76" height="96" alt="MAGAZ"><div><a href="#home" aria-label="Il Magazzino · Casa">Il Magazzino</a></div></div>
+    <div class="header-actions"><button id="theme-toggle" class="button quiet" type="button" aria-label="Attiva tema scuro">&#9680;</button><div class="account-menu"><a id="bnet-entry" class="button quiet" href="#account">Connettiti a Battle.net</a><div id="account-dropdown" hidden><a class="button quiet" href="#account">Account Battle.net</a><button id="header-logout" class="button quiet" type="button">Esci</button><p id="header-account-message" role="status"></p></div></div></div>
   </header>
+  <div class="layout-toolbar"><button id="sidebar-toggle" class="button quiet" type="button" aria-controls="main-navigation" aria-expanded="true">&#9776; La tua gilda</button></div>
   <div class="app-layout">
-    <nav class="navigation" aria-label="Navigazione principale">
+    <nav id="main-navigation" class="navigation" aria-label="La tua gilda">
       <span class="nav-caption">LA TUA GILDA</span>
-      <a href="#home" data-route="home"><span aria-hidden="true">⌂</span>Home</a>
-      <a href="#characters" data-route="characters"><span aria-hidden="true">◇</span>Il mio personaggio</a>
-      <a href="#news" data-route="news"><span aria-hidden="true">≋</span>Novità della gilda</a>
-      <a href="#guild" data-route="guild"><span aria-hidden="true">▦</span>Panoramica gilda</a>
+      <a href="#home" data-route="home"><span aria-hidden="true">⌂</span>Casa</a>
+      <a href="#characters" data-route="characters"><span aria-hidden="true">◇</span>Il mio piggì</a>
+      <a href="#news" data-route="news"><span aria-hidden="true">≋</span>Cosa combiniamo</a>
+      <a href="#guild" data-route="guild"><span aria-hidden="true">▦</span>I ragazzi</a>
       <a href="#professions" data-route="professions"><span aria-hidden="true">⚒</span>Professioni</a>
-      <a href="#dungeons" data-route="dungeons"><span aria-hidden="true">♜</span>Dungeon</a>
-      <a href="#calendar" data-route="calendar"><span aria-hidden="true">▤</span>Calendario</a>
-      <a href="#auction" data-route="auction"><span aria-hidden="true">⚖</span>Asta</a>
+      <a href="#dungeons" data-route="dungeons"><span aria-hidden="true">♜</span>Istanzie</a>
+      <a href="#calendar" data-route="calendar"><span aria-hidden="true">▤</span>Quando?</a>
+      <a href="#auction" data-route="auction"><span aria-hidden="true">⚖</span>Smazzi</a>
     </nav>
     <main id="content" tabindex="-1">
       <p id="source-status" class="source-status" role="status">Caricamento dei dati della gilda…</p>
       <section id="view-home" class="view" aria-labelledby="home-title">
-        <div class="page-heading"><p class="eyebrow">IL TUO PUNTO DI PARTENZA</p><h1 id="home-title">Bentornato al Magazzino.</h1><p>Il tuo personaggio, i tuoi prossimi progressi.</p></div>
+        <div class="page-heading"><p class="eyebrow">IL TUO PUNTO DI PARTENZA</p><h1 id="home-title">Casa</h1><p>Bentornato al Magazzino. Il tuo personaggio, i tuoi prossimi progressi.</p></div>
         <aside id="onboarding" class="onboarding" hidden><div><strong>Quale personaggio vuoi vedere?</strong><p>Sceglili una volta: li ritroverai qui in questo browser.</p></div><div class="actions"><a class="button primary" href="#characters">Cambia personaggio</a><button id="dismiss-onboarding" type="button" class="button quiet">Non ora</button></div></aside>
         <div id="home-main"></div>
-        <section class="subsection" aria-labelledby="today-title"><div class="section-heading"><div><p class="eyebrow">IL TUO PERSONAGGIO</p><h2 id="today-title">Cos’è cambiato oggi</h2></div><span class="badge">Europe/Rome</span></div><div id="today-feed"></div></section>
+        <section class="subsection" aria-labelledby="today-title"><div class="section-heading"><div><p class="eyebrow">IL TUO PERSONAGGIO</p><h2 id="today-title">Cosa è cambiato oggi</h2></div></div><div id="today-feed"></div></section>
       </section>
       <section id="view-characters" class="view" aria-labelledby="characters-title" hidden>
-        <div class="page-heading"><p class="eyebrow">IL TUO GRUPPO, IN QUESTO BROWSER</p><h1 id="characters-title">Il mio personaggio</h1><p>Quale personaggio vuoi vedere? Gli altri restano disponibili nel selettore.</p></div>
+        <div class="page-heading"><p class="eyebrow">IL TUO GRUPPO, IN QUESTO BROWSER</p><h1 id="characters-title">Il mio piggì</h1><p>Quale personaggio vuoi vedere? Gli altri restano disponibili nel selettore.</p></div>
         <div id="selected-characters" class="card-grid"></div>
         <button id="edit-selection" class="button primary" type="button">Modifica selezione</button>
         <form id="selection-form" class="selection-form" hidden>
@@ -50,35 +51,35 @@
           <p class="muted">Inizialmente suggeriamo quello di livello più alto. La scelta rimane tua.</p>
           <div class="actions"><button type="submit" class="button primary">Salva selezione</button><button id="cancel-selection" type="button" class="button quiet">Annulla</button></div>
         </form>
+        <div id="personal-details" hidden></div>
         <p id="preference-status" role="status" class="muted"></p>
         <p class="privacy-note">Preferenza locale, senza account né verifica di proprietà. Non modifica i gruppi condivisi della gilda.</p>
       </section>
       <section id="view-news" class="view" aria-labelledby="news-title" hidden>
-        <div class="page-heading"><p class="eyebrow">PROGRESSI CONDIVISI</p><h1 id="news-title">Novità della gilda</h1><p>Level-up e incrementi delle professioni osservati negli ultimi sette giorni.</p></div>
+        <div class="page-heading"><p class="eyebrow">PROGRESSI CONDIVISI</p><h1 id="news-title">Cosa combiniamo</h1><p>Level-up e incrementi delle professioni osservati negli ultimi sette giorni.</p></div>
         <div id="guild-feed"></div>
       </section>
       <section id="view-guild" class="view" aria-labelledby="guild-title" hidden>
-        <div class="page-heading"><p class="eyebrow">PERSONAGGI VISUALIZZATI</p><h1 id="guild-title">Panoramica gilda</h1><p>Un personaggio per account; nessun record o progresso viene eliminato.</p></div>
-        <label class="search-label" for="guild-search">Cerca personaggio o nickname<input id="guild-search" type="search" placeholder="Nome o nickname" autocomplete="off"></label>
-        <p id="mapping-status" class="muted"></p><div id="player-groups"></div>
+        <div class="page-heading"><p class="eyebrow">PERSONAGGI VISUALIZZATI</p><h1 id="guild-title">I ragazzi</h1><p>Un personaggio per account; nessun record o progresso viene eliminato.</p></div>
+        <p id="mapping-status" class="muted" hidden></p><div id="player-groups"></div>
       </section>
       <section id="view-professions" class="view" aria-labelledby="professions-title" hidden>
-        <div class="page-heading"><p class="eyebrow">IL SAPER FARE DEL MAGAZZINO</p><h1 id="professions-title">Professioni</h1><p>Primarie e secondarie di tutta la gilda. Apri una professione per vedere ogni punteggio.</p></div>
-        <p id="profession-coverage" class="muted"></p><div id="profession-list" class="profession-grid"></div>
+        <div class="page-heading"><p class="eyebrow">IL SAPER FARE DEL MAGAZZINO</p><h1 id="professions-title">Professioni</h1><p>I primi tre punteggi per ogni professione. Tocca un ritratto per leggere il nome.</p></div>
+        <p id="profession-coverage" class="muted"></p><div id="profession-list" class="profession-rows"></div>
       </section>
       <section id="view-dungeons" class="view" aria-labelledby="dungeons-title" hidden>
-        <div class="page-heading"><p class="eyebrow">ESPLORA FOREVER</p><h1 id="dungeons-title">Dungeon</h1><p>Consigli per il personaggio visualizzato, evidenze dei boss e conferme della gilda.</p></div>
+        <div class="page-heading"><p class="eyebrow">ESPLORA FOREVER</p><h1 id="dungeons-title">Istanzie</h1><p>Consigli per il personaggio visualizzato, evidenze dei boss e conferme della gilda.</p></div>
         <div id="dungeon-recommendation"></div><div id="dungeon-list" class="dungeon-grid"></div>
         <details class="catalog-notes"><summary>Fonti e copertura del catalogo</summary><div id="catalog-sources"></div></details>
       </section>
       <section id="view-calendar" class="view" aria-labelledby="calendar-title" hidden>
-        <div class="page-heading"><p class="eyebrow">ORGANIZZIAMOCI INSIEME</p><h1 id="calendar-title">Calendario</h1><p>Prossime quattro settimane · martedì, giovedì, sabato e domenica · Europe/Rome. Le 21:00 e le 23:00 sono orari di partenza; la durata non è prestabilita.</p></div>
+        <div class="page-heading"><p class="eyebrow">ORGANIZZIAMOCI INSIEME</p><h1 id="calendar-title">Quando?</h1><p>Prossime quattro settimane · martedì, giovedì, sabato e domenica · Europe/Rome. Le 21:00 e le 23:00 sono orari di partenza; la durata non è prestabilita.</p></div>
         <div id="participant-panel"></div>
         <div class="section-heading"><p id="agenda-status" role="status" aria-live="polite"></p><button id="refresh-agenda" class="button quiet" type="button">Aggiorna gruppi</button></div>
         <div id="agenda-list" class="agenda-list"></div><details id="past-agenda" class="catalog-notes"><summary>Gruppi passati · sola lettura · 30 giorni</summary><div id="past-groups"></div></details>
       </section>
       <section id="view-auction" class="view" aria-labelledby="auction-title" hidden>
-        <div class="page-heading"><p class="eyebrow">IL MERCATO DELLA GILDA</p><h1 id="auction-title">Asta</h1></div>
+        <div class="page-heading"><p class="eyebrow">IL MERCATO DELLA GILDA</p><h1 id="auction-title">Smazzi</h1></div>
         <form id="auction-search-form" class="auction-search-form" role="search" aria-label="Ricerca oggetti in asta">
           <label id="auction-search-label" for="auction-search">Cerca un oggetto</label>
           <div class="auction-search-controls"><input id="auction-search" name="q" type="search" enterkeyhint="search" placeholder="Light Fea oppure 7067" autocomplete="off" maxlength="60" aria-describedby="auction-help"><button id="auction-submit" class="button primary" type="submit">Cerca</button></div>
@@ -98,7 +99,7 @@
       <footer>Dati Blizzard Profile API · Progetto indipendente, non affiliato a Blizzard.<br>Gli orari indicano osservazioni tra scansioni, non l’ora esatta dell’attività in gioco.</footer>
     </main>
   </div>
-  <dialog id="character-dialog" aria-labelledby="dialog-title"><form method="dialog" class="dialog-toolbar"><button class="button quiet" autofocus>Chiudi dettagli</button></form><div id="dialog-content"></div></dialog>
+  <dialog id="character-dialog" aria-labelledby="dialog-title"><form method="dialog" class="dialog-toolbar"><button class="button quiet" autofocus>Torna a I ragazzi</button></form><div id="dialog-content"></div></dialog>
   <dialog id="shared-dialog" aria-labelledby="shared-dialog-title"><form method="dialog" class="dialog-toolbar"><button class="button quiet" autofocus>Chiudi</button></form><div id="shared-content"></div><p id="shared-message" role="status" aria-live="polite"></p></dialog>
 </body>
 </html>
