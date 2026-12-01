@@ -257,7 +257,7 @@ async function openAuction(){if(!ACCOUNT_MODE||!shared.me){renderAuction();retur
 async function refreshAuction(){if(auction.loading)return;await loadAuctionFavorites();if(auction.hasSearch&&auction.query&&!auction.searching)await searchAuction(auction.query,++auction.sequence);}
 async function loadAuctionFavorites(){
  if(auction.loading||!shared.me||!ACCOUNT_MODE)return;const owner=shared.me.account_id,version=auction.favoriteVersion;auction.loading=true;auction.error='';renderAuction();
- try{const data=await api('/auction/favorites');if(shared.me?.account_id!==owner||version!==auction.favoriteVersion)return;auction.ids=data.favorite_ids;auction.favorites=data.items;}
+ try{const data=await api('/auction/favorites');if(shared.me?.account_id!==owner||version!==auction.favoriteVersion)return;auction.ids=data.favorite_ids;auction.favorites=data.items;auction.favoriteError='';}
  catch(error){if(shared.me?.account_id===owner)auction.error=error.message;}
  finally{if(shared.me?.account_id===owner){auction.loading=false;renderAuction();}}
 }

@@ -23,7 +23,7 @@ async function upstream(env,path,budget,binary=false){
  const remaining=(budget?.deadline??Date.now()+30000)-Date.now();if(remaining<=0){await diagnostic(env,path,'budget_exhausted');throw Error('provider_unavailable');}
  let response;try{response=await (env.TEST_AUCTION_FETCH||fetch)(MARKET.origin+path,{headers:{Accept:binary?'image/jpeg,image/png,image/webp':'application/json'},redirect:'manual',signal:AbortSignal.timeout(Math.min(20000,remaining))});}catch(e){await diagnostic(env,path,['TimeoutError','AbortError'].includes(e?.name)?'timeout':'network');throw Error('provider_unavailable');}
  if(!response.ok){
-  if(response.status===429||response.status===503){const value=response.headers.get('Retry-After');const seconds=Number(value);const retry=value?(Number.isFinite(seconds)?Date.now()+Math.max(1,seconds)*1000:Date.parse(value)):Date.now()+60000;await env.DB.prepare('UPDATE auction_gate SET next_at=MAX(next_at,?) WHERE id=1').bind(Number.isFinite(retry)?retry:Date.now()+60000).run();}
+  if(response.status===429||(response.status===503&&(!binary||response.headers.has('Retry-After')))){const value=response.headers.get('Retry-After');const seconds=Number(value);const retry=value?(Number.isFinite(seconds)?Date.now()+Math.max(1,seconds)*1000:Date.parse(value)):Date.now()+60000;await env.DB.prepare('UPDATE auction_gate SET next_at=MAX(next_at,?) WHERE id=1').bind(Number.isFinite(retry)?retry:Date.now()+60000).run();}
   await diagnostic(env,path,'http',response.status);throw Error('provider_http_'+response.status);
  }
  if(binary)return response;

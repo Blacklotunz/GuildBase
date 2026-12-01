@@ -82,3 +82,9 @@ test('item icons require guild membership and share a bounded server cache witho
  response=await s.call('/auction/icon/17056',s.users[1]);assert.equal(response.status,200);assert.equal(s.state.calls.length,count);
  s.state.status=404;response=await s.call('/auction/icon/7067');assert.equal(response.status,204);const failedCount=s.state.calls.length;assert.equal((await s.call('/auction/icon/7067')).status,204);assert.equal(s.state.calls.length,failedCount);
  }finally{s.close()}});
+test('optional icon 503s do not disable price lookup, while explicit provider retry instructions remain global',async()=>{const s=await setup();try{
+ const original=s.env.TEST_AUCTION_FETCH;let retry=false;s.env.TEST_AUCTION_FETCH=async(url,request)=>url.endsWith('/icon')?new Response(null,{status:503,headers:retry?{'Retry-After':'120'}:{}}):original(url,request);
+ assert.equal((await s.call('/auction/icon/17056')).status,204);assert.ok((await s.env.DB.prepare('SELECT next_at FROM auction_gate').first()).next_at<Date.now()+5000);
+ const result=await(await s.call('/auction/search?q=Light')).json();assert.equal(result.items[0].copper,282);assert.equal(result.items[0].lookup_failed,false);
+ retry=true;assert.equal((await s.call('/auction/icon/7067')).status,204);assert.ok((await s.env.DB.prepare('SELECT next_at FROM auction_gate').first()).next_at>Date.now()+100000);
+ }finally{s.close()}});
