@@ -6,6 +6,12 @@ from pathlib import Path
 
 def validate(root=Path('dist')):
     allowed = {'index.html', 'app.js', 'styles.css', 'favicon.svg', 'service.json', 'data/site.json', 'data/players.json', 'data/dungeons.json', 'logo-light.svg', 'logo-dark.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest'}
+    # Only the reviewed, vendored game icons belong in the public bundle.
+    manifest = json.loads((Path(__file__).resolve().parents[1] / 'docs/game-assets.json').read_text(encoding='utf-8'))
+    allowed.update('assets/game/' + name + '.jpg' for name in manifest['assets'])
+    import hashlib
+    for name, item in manifest['assets'].items():
+        assert hashlib.sha256((root / 'assets/game' / (name + '.jpg')).read_bytes()).hexdigest() == item['sha256']
     actual = {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}
     if actual != allowed:
         raise ValueError('Unexpected or missing public files')

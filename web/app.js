@@ -108,38 +108,55 @@ function availability(member) {
 function skillList(professions,known) {
   const list=node("div","skill-list");
   if (!professions?.length) { list.append(node("span","muted",known?"Nessuna professione rilevata":"Punteggi non disponibili")); return list; }
-  for (const p of professions) { const chip=node("span","skill",professionName(p));chip.append(node("strong",null,score(p)));list.append(chip); }
+  for (const p of professions) { const chip=node("span","skill");chip.append(professionIcon(p),node('span',null,professionName(p)),node("strong",null,score(p)));list.append(chip); }
   return list;
 }
-function characterCard(member,label="",featured=false) {
+function gameIcon(kind,id,label,fallback='?') {
+  const box=node('span',`game-icon ${kind}-icon`,fallback);box.setAttribute('role','img');box.setAttribute('aria-label',label);
+  const allowed=kind==='class'?Object.hasOwn(ENGLISH_CLASSES,id):kind==='profession'?Object.hasOwn(ENGLISH_PROFESSIONS,id):kind==='race'?/^(1|2|3|4|5|6|7|8)-(male|female)$/.test(String(id)):false;
+  if(allowed){const img=node('img');img.src=`assets/game/${kind}-${id}.jpg`;img.alt='';img.width=56;img.height=56;img.loading='lazy';img.addEventListener('error',()=>img.remove(),{once:true});box.append(img);}
+  return box;
+}
+function professionIcon(p){return gameIcon('profession',p.id||LEGACY_NAMES[p.name],professionName(p),'⚒');}
+function characterIcon(member){const race=member?.race,gender=member?.gender?.type?.toLowerCase();return race&&gender?gameIcon('race',`${race.id}-${gender}`,race.name||'Razza','◈'):gameIcon('class',member?.class?.id,ENGLISH_CLASSES[member?.class?.id]||'Personaggio','◈');}
+function identityIcons(member){const box=node('div','identity-icons');box.append(member.race&&member.gender?characterIcon(member):gameIcon('race',null,'Razza non disponibile','?'),gameIcon('class',member.class?.id,ENGLISH_CLASSES[member.class?.id]||'Classe','◈'));return box;}
+function classDescription(member){const spec=member.specialization;return [ENGLISH_CLASSES[member.class?.id]||member.class?.name||'Classe non disponibile',spec?.verified===true?spec.name:null].filter(Boolean).join(' · ');}
+function reliableXP(member){const xp=member.experience;return xp?.verified===true&&xp.level===member.level&&numeric(xp.current)&&numeric(xp.max)&&xp.current>=0&&xp.max>0&&xp.current<=xp.max?xp:null;}
+function characterCard(member,label="",featured=false,controls=true) {
   const card=node("article",`character-card${featured?" featured":""}`);card.dataset.memberId=String(member.id);
   card.style.setProperty("--class-color",member.class?.color||"#b8dd72");
   const top=node("div","character-top"),identity=node("div","identity");
   if(label) identity.append(node("span","card-label",label));
-  identity.append(node("h3","character-name",member.name),node("p","class-name",ENGLISH_CLASSES[member.class?.id]||member.class?.name||"Classe non disponibile"));
+  identity.append(node("h3","character-name",member.name),identityIcons(member),node("p","class-name",classDescription(member)));
   const level=node("div","level");level.append(node("small",null,"Livello"),document.createTextNode(String(member.level??"—")));top.append(identity,level);
-  card.append(top,skillList(member.primary_professions,!!member.freshness?.professions));
+  card.append(top);const xp=reliableXP(member);if(xp){const bar=node('progress');bar.max=xp.max;bar.value=xp.current;bar.setAttribute('aria-label','Esperienza del livello attuale');const wrap=node('div','xp-row');wrap.append(bar,node('span',null,`${Math.floor(xp.current/xp.max*100)}% XP`));card.append(wrap);}
+  if(featured)card.append(skillList(member.primary_professions,!!member.freshness?.professions));
   const notice=availability(member);if(notice)card.append(node("p","availability",notice));
-  const button=action(`Dettagli di ${member.name}`,()=>openCharacter(member));button.dataset.characterId=String(member.id);card.append(button);
+  if(controls){const personal=featured&&['home','characters'].includes(state.route);const button=action(`Dettagli di ${member.name}`,()=>{if(personal){state.personalDetails=!state.personalDetails;navigate('characters');renderPersonal();$('#personal-details').scrollIntoView({block:'nearest'});}else openCharacter(member);});button.dataset.characterId=String(member.id);if(personal){button.setAttribute('aria-expanded',String(!!state.personalDetails));button.setAttribute('aria-controls','personal-details');}card.append(button);}
   return card;
 }
-function openCharacter(member) {
-  const content=$("#dialog-content");content.replaceChildren();
-  const title=node("h2",null,member.name);title.id="dialog-title";content.append(title,node("p","muted",`${ENGLISH_CLASSES[member.class?.id]||member.class?.name||"Classe non disponibile"} · livello ${member.level}`));
+function characterDetails(member) {
+  const content=node('div','character-details');
   const notice=availability(member);if(notice)content.append(node("p","availability",notice));
   for(const [key,title] of [["primary_professions","Professioni primarie"],["secondary_professions","Professioni secondarie"]]) {
-    const section=node("section","detail-section");section.append(node("h3",null,title),skillList(member[key],!!member.freshness?.professions),node("small","freshness",freshLabel(member.freshness?.professions)));content.append(section);
+    const section=node("section","detail-section");section.append(node("h3",null,title));
+    if(!member[key]?.length)section.append(node('p','muted',member.freshness?.professions?'Nessuna professione rilevata':'Punteggi non disponibili'));
+    for(const p of member[key]||[]){const row=node('div','profession-detail'),body=node('div');body.append(node('strong',null,professionName(p)),node('span','skill-score',score(p)));if(numeric(p.current)&&numeric(p.max)&&p.max>0&&p.current>=0&&p.current<=p.max){const bar=node('progress');bar.max=p.max;bar.value=p.current;bar.setAttribute('aria-label',`${professionName(p)} · ${score(p)}`);body.append(bar);}row.append(professionIcon(p),body);section.append(row);}
+    section.append(node("small","freshness",freshLabel(member.freshness?.professions)));content.append(section);
   }
   const gear=node("section","detail-section");gear.append(node("h3",null,"Equipaggiamento"));
   if(member.equipment?.length) {
     const list=node("ul","equipment-list");
     const slots={HEAD:"Head",NECK:"Neck",SHOULDER:"Shoulder",CHEST:"Chest",BACK:"Back",WRIST:"Wrist",HANDS:"Hands",WAIST:"Waist",LEGS:"Legs",FEET:"Feet",MAIN_HAND:"Main Hand",OFF_HAND:"Off Hand",RANGED:"Ranged",SHIRT:"Shirt",TABARD:"Tabard",FINGER_1:"Finger 1",FINGER_2:"Finger 2",TRINKET_1:"Trinket 1",TRINKET_2:"Trinket 2"};
-    for(const item of member.equipment) {const row=node("li",null,item.name||`Item #${item.item_id}`);row.append(node("small",null,`${slots[item.slot]||item.slot} · ID ${item.item_id}`));list.append(row);}gear.append(list);
+    for(const item of member.equipment) {const row=node("li"),body=node('div');body.append(node('small',null,slots[item.slot]||item.slot),node('strong',null,item.name&&!/^Item #/.test(item.name)?item.name:'Nome oggetto non disponibile'));if(numeric(item.item_level))body.append(node('small',null,`Livello oggetto ${item.item_level}`));row.append(gameIcon('equipment',null,'Equipaggiamento','◇'),body);list.append(row);}gear.append(list);
   } else gear.append(node("p","muted",Array.isArray(member.equipment)&&member.freshness?.equipment?"Nessun oggetto equipaggiato rilevato.":"Equipaggiamento non disponibile dalla fonte."));
   gear.append(node("small","freshness",freshLabel(member.freshness?.equipment)));content.append(gear);
   const progress=node("section","detail-section");progress.append(node("h3",null,"Progressi osservati · ultimi 7 giorni"));
   renderFeed(progress,gainEvents(state.data).filter(e=>String(e.member_id)===String(member.id)),"Nessun incremento osservato nel periodo.",false);content.append(progress);
-  $("#character-dialog").showModal();
+  return content;
+}
+function openCharacter(member) {
+  const content=$('#dialog-content');content.replaceChildren();const title=node('h2',null,`Dettagli di ${member.name}`);title.id='dialog-title';content.append(title,characterCard(member,'',true,false),characterDetails(member));$('#character-dialog').showModal();
 }
 function renderFeed(target,events,emptyText,replace=true) {
   if(replace)target.replaceChildren();
@@ -149,9 +166,9 @@ function renderFeed(target,events,emptyText,replace=true) {
     const eventDay=romeDay(event.observed_at);
     if(eventDay!==day){list.append(node("h3","feed-day",new Intl.DateTimeFormat("it-IT",{timeZone:"Europe/Rome",weekday:"long",day:"numeric",month:"long"}).format(new Date(event.observed_at))));day=eventDay;}
     const row=node("article","feed-item"),body=node("div");
-    row.append(node("span","event-icon",event.kind==="level"?"✦":"⚒"));
+    const member=state.data.members.find(m=>String(m.id)===String(event.member_id));row.append(characterIcon(member));
     const description=node("p");description.append(node("strong",null,event.member_name||"Personaggio"),document.createTextNode(` · ${event.kind==="level"?"Livello":professionName({id:event.detail?.profession_id,name:event.detail?.profession})} `),node("span","change-score",`${event.before} → ${event.after}`));
-    body.append(description,node("small",null,event.detail?.observed_since?`Variazione osservata tra ${formatDate(event.detail.observed_since)} e ${formatDate(event.observed_at)}`:`Variazione tra scansioni, osservata il ${formatDate(event.observed_at)}`));row.append(body);list.append(row);
+    body.append(description,node("small",null,event.detail?.observed_since?`Variazione osservata tra ${formatDate(event.detail.observed_since)} e ${formatDate(event.observed_at)}`:`Variazione tra scansioni, osservata il ${formatDate(event.observed_at)}`));const gain=node('span','gain-icon');gain.setAttribute('aria-hidden','true');if(event.kind!=='level')gain.append(professionIcon({id:event.detail?.profession_id||event.kind.split(':')[1],name:event.detail?.profession}));gain.append(node('span','gain-arrow','↑'));row.append(body,gain);list.append(row);
   }target.append(list);
 }
 function renderHome() {
@@ -170,6 +187,7 @@ function renderPersonal() {
   $("#edit-selection").textContent=selected.length?"Cambia personaggio":"Quale personaggio vuoi vedere?";
   $("#preference-status").textContent=state.preferenceError||(ACCOUNT_MODE&&shared.me?"Preferenze sincronizzate con il tuo account Battle.net.":state.storageError?"Il browser non consente il salvataggio. La selezione funziona per questa visita.":selected.length<state.selection.ids.length?"Alcuni personaggi salvati non sono più nel roster; puoi aggiornare la selezione.":"Selezione salvata soltanto in questo browser.");
   $("#selection-form").hidden=!state.editorOpen;
+  const details=$('#personal-details');details.hidden=!main||!state.personalDetails;details.replaceChildren();if(main&&state.personalDetails)details.append(characterDetails(main));
 }
 function updateMainOptions(preferred) {
   const ids=[...document.querySelectorAll('#selection-options input:checked')].map(input=>input.value);
@@ -192,34 +210,31 @@ function openEditor() {
 }
 function renderGuild() {
   const target=$("#player-groups");target.replaceChildren();
-  const grouping=playerGroups(guildDisplayData(),state.mapping),query=state.query.toLocaleLowerCase("it");
-  $("#mapping-status").textContent=state.mappingError?"La configurazione condivisa non è disponibile. Tutti i personaggi restano consultabili qui.":`${state.data.member_count} personaggi · ${grouping.groups.length} gruppi configurati. Le associazioni sono condivise e indipendenti dalla tua selezione.`;
-  const matches=m=>!query||m.name.toLocaleLowerCase("it").includes(query);
-  for(const group of grouping.groups) {
-    const members=group.nickname.toLocaleLowerCase("it").includes(query)?group.members:group.members.filter(matches);
-    if(query&&!members.length)continue;
-    const section=node("section","player-group"),heading=node("div","player-heading");heading.append(node("h2",null,group.nickname),node("span","badge",`${group.members.length} personaggi`));section.append(heading);
-    if(group.main&&members.includes(group.main))section.append(characterCard(group.main,"Personaggio visualizzato"));
-    if(!group.main)section.append(node("p","muted","Personaggio visualizzato suggerito dal roster."));
-    if(!group.main&&members[0])section.append(characterCard(members[0],"Personaggio visualizzato"));target.append(section);
-  }
-  const unmapped=grouping.unmapped.filter(matches);
-  const section=node("section","player-group");const title=node("div","player-heading");title.append(node("h2",null,"Personaggi da associare"),node("span","badge",String(unmapped.length)));section.append(title);
-  if(unmapped.length){const cards=node("div","card-grid");unmapped.forEach(m=>cards.append(characterCard(m)));section.append(cards);}else section.append(empty(query?"Nessun personaggio non associato corrisponde alla ricerca.":"Tutti i personaggi sono associati a un gruppo condiviso."));target.append(section);
+  const grouping=playerGroups(guildDisplayData(),state.mapping);
+  $("#mapping-status").hidden=!state.mappingError;$("#mapping-status").textContent=state.mappingError?"Le associazioni condivise non sono disponibili. I personaggi restano consultabili qui.":"";
+  for(const group of grouping.groups){if(!group.members.length)continue;const section=node('section','player-group');section.append(node('h2',null,group.nickname),characterCard(group.main||group.members[0]));target.append(section);}
+  const section=node('section','player-group');section.append(node('h2',null,'Personaggi da associare'));
+  if(grouping.unmapped.length){const cards=node('div','card-grid');for(const member of grouping.unmapped)cards.append(characterCard(member));section.append(cards);}else section.append(empty('Tutti i personaggi sono associati a un gruppo condiviso.'));target.append(section);
 }
 function renderProfessions() {
-  const target=$("#profession-list");target.replaceChildren();
-  const unknown=guildDisplayData().members.filter(m=>!m.freshness?.professions).length;
-  $("#profession-coverage").textContent=`Tutta la gilda · ${unknown} personaggi con dati non disponibili, distinti da chi non ha professioni rilevate.`;
-  for(const group of professionGroups(guildDisplayData())) {
-    const card=node("details","profession-card"),summary=node("summary"),title=node("span","profession-name",group.name);
-    const leader=node("span","profession-lead",group.leaders.length?`${group.maximum} punti · ${group.leaders.map(p=>p.name).join(", ")}`:"Punteggio non disponibile");summary.append(title,leader);card.append(summary);
-    const list=node("ol");for(const person of group.people){const row=node("li",null,`${person.name} · ${score(person)}`);row.append(node("small","freshness",freshLabel(person.observed_at)));list.append(row);}card.append(list);target.append(card);
-  }if(!target.children.length)target.append(empty("Non sono ancora disponibili dati sulle professioni."));
+  const target=$('#profession-list');target.replaceChildren();const data=guildDisplayData();
+  $('#profession-coverage').textContent=data.members.some(m=>!m.freshness?.professions)?'Alcuni punteggi non sono disponibili. Un dato mancante non equivale a zero.':'';
+  for(const [key,title] of [['primary_professions','Professioni primarie'],['secondary_professions','Professioni secondarie']]){
+    const groups=professionGroups({...data,members:data.members.map(m=>({...m,[key==='primary_professions'?'secondary_professions':'primary_professions']:[]}))});
+    const section=node('section','profession-category');section.append(node('h2',null,title));
+    for(const group of groups){const row=node('article','profession-row'),identity=node('div','profession-identity');identity.append(professionIcon(group),node('h3',null,group.name));row.append(identity);const top=node('div','profession-top');
+      for(const person of group.people.slice(0,3)){const member=data.members.find(m=>String(m.id)===person.id),entry=node('div','profession-person');const button=action('',()=>{const open=button.getAttribute('aria-expanded')!=='true';button.setAttribute('aria-expanded',String(open));});button.className='character-peek';button.setAttribute('aria-label',`${person.name} · ${score(person)} · ${freshLabel(person.observed_at)}`);button.setAttribute('aria-expanded','false');const tooltip=node('span','character-tooltip',person.name);button.append(characterIcon(member),tooltip);entry.append(button,node('strong','skill-score',score(person)),node('small','freshness',freshLabel(person.observed_at)));top.append(entry);}
+      row.append(top);section.append(row);
+    }if(!groups.length)section.append(empty('Punteggi non ancora disponibili.'));target.append(section);
+  }
 }
+
+const ROUTE_LABELS={home:'Casa',characters:'Il mio piggì',news:'Cosa combiniamo',guild:'I ragazzi',professions:'Professioni',dungeons:'Istanzie',calendar:'Quando?',auction:'Smazzi',account:'Account Battle.net'};
+function renderHeader(){const entry=$('#bnet-entry'),signed=ACCOUNT_MODE&&shared.me;entry.textContent=signed?shared.me.display_name:'Connettiti a Battle.net';if(signed){entry.setAttribute('aria-expanded',String(!$('#account-dropdown').hidden));entry.setAttribute('aria-controls','account-dropdown');}else{entry.removeAttribute('aria-expanded');entry.removeAttribute('aria-controls');$('#account-dropdown').hidden=true;}}
+function setSidebar(open){$('#main-navigation').hidden=!open;$('.app-layout').classList.toggle('sidebar-collapsed',!open);$('#sidebar-toggle').setAttribute('aria-expanded',String(open));$('#sidebar-toggle').setAttribute('aria-label',`${open?'Chiudi':'Apri'} La tua gilda`);}
 const shared={catalog:null,url:null,snapshot:null,me:null,credential:null,error:"",busy:false,pending:new Map(),authMode:ACCOUNT_MODE?'battlenet':'legacy',loginOutcome:null};
 const INVITE_KEY="guildbase.participant.session.v1";
-const auction={owner:null,ids:[],favorites:[],results:[],sequence:0,loading:false,searching:false,hasSearch:false,query:'',error:'',favoriteError:'',favoriteVersion:0,searchStatus:'',pending:new Set()};
+const auction={owner:null,ids:[],favorites:[],results:[],sequence:0,loading:false,searching:false,hasSearch:false,query:'',error:'',favoriteError:'',favoriteErrorId:null,favoriteVersion:0,searchStatus:'',pending:new Set()};
 const auctionIcons={queue:[],running:false};
 function formatCopper(value){if(!Number.isSafeInteger(value)||value<0)return 'Prezzo non disponibile';const parts=[],gold=Math.floor(value/10000),silver=Math.floor(value%10000/100),copper=value%100;if(gold)parts.push(gold+' oro');if(silver)parts.push(silver+' argento');if(copper||!parts.length)parts.push(copper+' rame');return parts.join(' ');}
 function auctionSnapshot(value){return new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(new Date(value));}
@@ -234,7 +249,7 @@ async function pumpAuctionIcons(){
 function renderAuction(){
  const allowed=ACCOUNT_MODE&&shared.me;$('#auction-search').disabled=!allowed;$('#auction-submit').disabled=!allowed;$('#auction-refresh').disabled=!allowed||auction.loading;
  $('#auction-search-form').setAttribute('aria-busy',String(auction.searching));$('#auction-results').setAttribute('aria-busy',String(auction.searching));
- $('#auction-gate').replaceChildren();if(!allowed)$('#auction-gate').append(empty('Accedi con Battle.net con un personaggio verificato del roster per usare Asta.',action('Accedi con Battle.net',beginLogin,true)));
+ $('#auction-gate').replaceChildren();if(!allowed)$('#auction-gate').append(empty('Accedi con Battle.net con un personaggio verificato del roster per usare Smazzi.',action('Accedi con Battle.net',beginLogin,true)));
  $('#favorites-status').textContent=auction.error||(auction.loading?'Caricamento dei preferiti e dei prezzi…':!allowed?'Preferiti disponibili dopo l’accesso.':!auction.ids.length?'Nessun preferito. Cerca un oggetto e premi la stella per salvarlo.':'Preferiti sincronizzati con il tuo account.');
  $('#auction-write-status').textContent=auction.favoriteError;
  function list(target,items){target.replaceChildren();for(const item of items){
@@ -247,7 +262,7 @@ function renderAuction(){
   body.append(node('p','muted',item.quantity===null||item.quantity===undefined?'Quantità non disponibile':'In vendita: '+item.quantity),node('small','freshness',item.observed_at?'Rilevato il '+auctionSnapshot(item.observed_at):'Rilevazione della fonte non disponibile'));
   if(item.lookup_failed)body.append(node('p','availability','Fonte temporaneamente non disponibile. Riprova tra poco.'));
   const saved=auction.ids.includes(item.id),button=action(saved?'★':'☆',()=>saveAuctionFavorite(item,!saved));button.classList.add('favorite-star');button.dataset.auctionToggle=String(item.id);button.setAttribute('aria-label',(saved?'Rimuovi dai preferiti: ':'Salva nei preferiti: ')+item.name);button.title=saved?'Salvato nei preferiti':'Salva nei preferiti';button.setAttribute('aria-pressed',String(saved));button.disabled=auction.pending.has(item.id);
-  card.append(icon,body,button);target.append(card);
+  if(auction.favoriteError&&auction.favoriteErrorId===item.id)body.append(node('p','availability',auction.favoriteError));card.append(icon,body,button);target.append(card);
  }}
  list($('#auction-favorites'),allowed?auction.favorites:[]);list($('#auction-results'),allowed?auction.results:[]);
  $('#auction-results-section').hidden=!allowed||!auction.hasSearch;$('#auction-search-status').textContent=auction.searchStatus;$('#auction-results-title').textContent=auction.query?'Risultati per “'+auction.query+'”':'Risultati';
@@ -284,7 +299,7 @@ async function saveAuctionFavorite(item,saved){
  try{const data=await api('/auction/favorites',{item_id:item.id,saved});if(shared.me?.account_id!==owner)return;if(!Array.isArray(data.favorite_ids))throw Error('Risposta del servizio non valida.');
   auction.favoriteVersion++;const isSaved=data.favorite_ids.includes(item.id),ids=new Set(auction.ids);if(isSaved)ids.add(item.id);else ids.delete(item.id);auction.ids=[...ids];
   if(isSaved&&!auction.favorites.some(m=>m.id===item.id))auction.favorites.push(item);if(!isSaved)auction.favorites=auction.favorites.filter(m=>m.id!==item.id);
- }catch(error){if(shared.me?.account_id===owner)auction.favoriteError='Modifica dei preferiti non confermata. '+error.message+' Ricarica i preferiti prima di riprovare.';}
+ }catch(error){if(shared.me?.account_id===owner){auction.favoriteErrorId=item.id;auction.favoriteError='Modifica dei preferiti non confermata. '+error.message+' Ricarica i preferiti prima di riprovare.';}}
  finally{auction.pending.delete(item.id);const restore=document.activeElement===document.body;renderAuction();if(restore&&shared.me?.account_id===owner)(document.querySelector('[data-auction-toggle="'+item.id+'"]')||$('#auction-refresh')).focus({preventScroll:true});}
 }
 
@@ -296,7 +311,7 @@ function saveInvite(value){try{if(value)sessionStorage.setItem(INVITE_KEY,value)
 async function api(path,body,credential=shared.credential){
   if(!shared.url)throw Error("Servizio condiviso non configurato. Nessuna prenotazione è stata salvata.");
   let response;
-  try{response=await fetch(shared.url+path,{method:body?"POST":"GET",credentials:'same-origin',headers:{...(body?{"Content-Type":"application/json"}:{}),...(ACCOUNT_MODE&&body&&shared.me?{'X-GuildBase-CSRF':shared.me.csrf_token}:{}),...(credential&&shared.authMode!=='battlenet'?{Authorization:"Bearer "+credential}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:"no-store",signal:AbortSignal.timeout(path.startsWith('/auction/')?45000:15000)});}catch(_){if(path.startsWith('/auction/'))throw Error("Servizio Asta temporaneamente non disponibile.");throw Error("Servizio condiviso non raggiungibile. Esito non verificato: aggiorna i gruppi o riprova la stessa operazione.");}
+  try{response=await fetch(shared.url+path,{method:body?"POST":"GET",credentials:'same-origin',headers:{...(body?{"Content-Type":"application/json"}:{}),...(ACCOUNT_MODE&&body&&shared.me?{'X-GuildBase-CSRF':shared.me.csrf_token}:{}),...(credential&&shared.authMode!=='battlenet'?{Authorization:"Bearer "+credential}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:"no-store",signal:AbortSignal.timeout(path.startsWith('/auction/')?45000:15000)});}catch(_){if(path.startsWith('/auction/'))throw Error("Servizio Smazzi temporaneamente non disponibile.");throw Error("Servizio condiviso non raggiungibile. Esito non verificato: aggiorna i gruppi o riprova la stessa operazione.");}
   let data;try{data=await response.json();}catch(_){throw Error("Risposta del servizio non valida. Nessuna conferma ricevuta.");}
   if(!response.ok)throw Error(data.error||`Operazione non riuscita (HTTP ${response.status}).`);
   return data;
@@ -384,9 +399,9 @@ async function accountAction(path,body,button){
   catch(error){$('#account-message').textContent=error.message;}
   finally{button.disabled=false;}
 }
-async function logoutAccount(all=false){
-  try{await api(all?'/account/logout-all':'/auth/logout',{});shared.me=null;resetAuction();state.selection={ids:[],mainId:null,dismissed:true};shared.pending.clear();renderHome();renderPersonal();renderCalendar();renderAccount();$('#bnet-entry').textContent='Accedi con Battle.net';navigate('account');}
-  catch(error){$('#account-message').textContent=error.message;}
+async function logoutAccount(all=false,feedback='#account-message'){
+  try{await api(all?'/account/logout-all':'/auth/logout',{});shared.me=null;resetAuction();state.selection={ids:[],mainId:null,dismissed:true};shared.pending.clear();renderHome();renderPersonal();renderCalendar();renderAccount();renderHeader();navigate('account');}
+  catch(error){$(feedback).textContent=error.message;}
 }
 function renderAccount(){
   const target=$('#account-content');if(!target)return;target.replaceChildren();
@@ -457,7 +472,7 @@ async function startShared(){
   if(ACCOUNT_MODE){try{const current=await api('/account/session');shared.me=current.authenticated?current:null;if(shared.me)state.selection={...shared.me.preferences};}catch(_){shared.me=null;}saveInvite(null);}
   if(ACCOUNT_MODE){$('#view-characters .eyebrow').textContent='IL TUO ACCOUNT BATTLE.NET';$('#view-characters .privacy-note').textContent='Personaggi verificati dal profilo account Forever EU. La scelta del personaggio visualizzato si sincronizzano sui tuoi dispositivi.';$('#onboarding p').textContent='Scegli i tuoi personaggi verificati: li ritroverai sui tuoi dispositivi.';}
   else if(shared.authMode==='legacy'){try{const credential=sessionStorage.getItem(INVITE_KEY);if(credential){shared.me=await api('/me',null,credential);shared.credential=credential;}}catch(_){saveInvite(null);}}
-  if(shared.authMode==='battlenet')$('#bnet-entry').textContent=shared.me?'Account Battle.net':'Accedi con Battle.net';
+  renderHeader();
   renderHome();renderPersonal();renderDungeons();renderCalendar();renderAccount();await refreshAgenda();if(state.route==='auction')openAuction();
 }
 function route() {
@@ -472,6 +487,8 @@ function route() {
   if(view==="calendar"&&state.data)renderCalendar();
   if(view==="account"&&state.data)renderAccount();
   if(view==="auction"&&state.data)openAuction();
+  if(view==="professions"&&state.data)renderProfessions();
+  document.title=`${ROUTE_LABELS[view]} · Il Magazzino`;$("#view-"+view).append($("#source-status"));renderHeader();
   $("#content").focus({preventScroll:true});window.scrollTo(0,0);
 }
 function navigate(view) {
@@ -484,8 +501,6 @@ async function start() {
     const data=await response.json();if(!Array.isArray(data.members)||!Array.isArray(data.events))throw Error("Formato dati non disponibile");state.data=data;
     try {const response=await fetch(DATA_ROOT+"data/players.json",{cache:"no-store"});if(!response.ok)throw Error();const mapping=await response.json();if(mapping.version!==1||!Array.isArray(mapping.players)||mapping.players.some(p=>typeof p.nickname!=="string"||!Array.isArray(p.character_ids)))throw Error();state.mapping=mapping;}catch(_){state.mappingError=true;}
     state.selection=readSelection();
-    $("#roster-count").textContent=`${data.members.length} personaggi`;
-    $("#refresh-date").textContent=`Aggiornato il ${formatDate(data.last_success_at)}`;
     const status=$("#source-status");status.dataset.status=data.scan?.status||"error";
     status.textContent=data.scan?.status==="ok"?"Roster aggiornato. Tutti i dati disponibili sono stati verificati.":data.scan?.status==="partial"?"Roster aggiornato · alcuni dettagli non sono disponibili. Gli ultimi valori validi sono conservati.":data.scan?.message||"Mostriamo gli ultimi dati disponibili.";
     renderHome();renderPersonal();renderGuild();renderProfessions();
@@ -494,12 +509,17 @@ async function start() {
   } catch(_){$("#source-status").dataset.status="error";$("#source-status").textContent="Impossibile caricare i dati. Ricarica la pagina tra poco.";}
 }
 if(typeof document!=="undefined") {
-  $('#bnet-entry').addEventListener('click',event=>{event.preventDefault();if(ACCOUNT_MODE&&shared.me)navigate('account');else beginLogin();});
+  $('#bnet-entry').addEventListener('click',event=>{event.preventDefault();if(ACCOUNT_MODE&&shared.me){$('#account-dropdown').hidden=!$('#account-dropdown').hidden;renderHeader();}else beginLogin();});
+  $('#header-logout').addEventListener('click',()=>logoutAccount(false,'#header-account-message'));
+  document.addEventListener('click',event=>{if(!event.target.closest('.account-menu')){$('#account-dropdown').hidden=true;renderHeader();}});
+  document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!$('#account-dropdown').hidden){$('#account-dropdown').hidden=true;renderHeader();$('#bnet-entry').focus();}});
+  let sidebarOpen=!matchMedia('(max-width:700px)').matches;try{const saved=localStorage.getItem('magaz.sidebar');if(saved!==null)sidebarOpen=saved==='open';}catch(_){}setSidebar(sidebarOpen);
+  $('#sidebar-toggle').addEventListener('click',()=>{sidebarOpen=$('#main-navigation').hidden;setSidebar(sidebarOpen);try{localStorage.setItem('magaz.sidebar',sidebarOpen?'open':'closed')}catch(_){}});
   $("#refresh-agenda").addEventListener("click",refreshAgenda);
   window.addEventListener("hashchange",route);
   window.addEventListener("popstate",route);
   for(const link of document.querySelectorAll('[data-route],.brand a'))link.addEventListener("click",event=>{
-    event.preventDefault();navigate(link.dataset.route||"home");
+    event.preventDefault();navigate(link.dataset.route||"home");if(matchMedia('(max-width:700px)').matches)setSidebar(false);
   });
   $("#edit-selection").addEventListener("click",()=>{if(state.data)openEditor();});
   $("#cancel-selection").addEventListener("click",()=>{state.editorOpen=false;renderPersonal();$("#edit-selection").focus();});
@@ -511,17 +531,16 @@ if(typeof document!=="undefined") {
   });
   $("#dismiss-onboarding").addEventListener("click",async()=>{if(!state.selection)return;if(!await persistPersonal({...state.selection,dismissed:true}))return;renderHome();renderPersonal();});
   $("#onboarding a").addEventListener("click",event=>{event.preventDefault();if(state.data)openEditor();});
-  $("#guild-search").addEventListener("input",event=>{state.query=event.target.value;if(state.data)renderGuild();});
   setInterval(()=>{if(state.data)renderHome();},60000);
   start();
 }
 if(typeof document!=="undefined"){
  const button=document.querySelector('#theme-toggle'),media=matchMedia('(prefers-color-scheme: dark)');let override=null;
  try{const saved=localStorage.getItem('magaz.theme');if(['light','dark'].includes(saved))override=saved;}catch(_){}
- function theme(){const dark=(override||(media.matches?'dark':'light'))==='dark';document.documentElement.dataset.theme=dark?'dark':'light';button.textContent=dark?'Tema chiaro':'Tema scuro';button.setAttribute('aria-pressed',String(dark));document.querySelector('meta[name=theme-color]').content=dark?'#090b09':'#f6f1e5';}
+ function theme(){const dark=(override||(media.matches?'dark':'light'))==='dark';document.documentElement.dataset.theme=dark?'dark':'light';button.textContent=dark?'☀':'☾';button.setAttribute('aria-label',dark?'Attiva tema chiaro':'Attiva tema scuro');button.setAttribute('aria-pressed',String(dark));document.querySelector('meta[name=theme-color]').content=dark?'#090b09':'#f6f1e5';}
  button.addEventListener('click',()=>{override=document.documentElement.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('magaz.theme',override)}catch(_){}theme()});media.addEventListener('change',theme);theme();
 }
-if(typeof module!=="undefined")module.exports={romeDay,todayChanges,readSelection,saveSelection,personalMembers,personalMain,professionGroups,playerGroups,gainEvents,recommendedDungeons,displayedData,formatCopper};
+if(typeof module!=="undefined")module.exports={romeDay,todayChanges,readSelection,saveSelection,personalMembers,personalMain,professionGroups,playerGroups,gainEvents,recommendedDungeons,displayedData,formatCopper,reliableXP};
 
 if(typeof document!=='undefined'){
  $('#auction-refresh').addEventListener('click',refreshAuction);

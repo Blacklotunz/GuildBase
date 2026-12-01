@@ -211,6 +211,23 @@ def roster_members(payload: dict[str, Any]) -> list[dict[str, Any]]:
     return parsed
 
 
+def profile_details(payload: dict[str, Any], observed_at: str) -> dict[str, Any]:
+    """Optional values from an already retrieved profile; never infer talents/XP."""
+    result = {}
+    race = payload.get('race') or payload.get('playable_race')
+    if isinstance(race, dict) and isinstance(race.get('id'), int) and isinstance(race.get('name'), str):
+        result['race'] = {'id': race['id'], 'name': race['name'], 'observed_at': observed_at}
+    gender = payload.get('gender')
+    if isinstance(gender, dict) and gender.get('type') in ('MALE', 'FEMALE'):
+        result['gender'] = {'type': gender['type'], 'observed_at': observed_at}
+    spec = payload.get('active_spec')
+    if isinstance(spec, dict) and isinstance(spec.get('id'), int) and isinstance(spec.get('name'), str):
+        result['specialization'] = {'id': spec['id'], 'name': spec['name'], 'verified': True, 'observed_at': observed_at}
+    # Live Forever profiles expose only scalar experience, with no verified
+    # current-level maximum. It cannot safely support an XP percentage.
+    return result
+
+
 def profession_list(payload: dict[str, Any], key: str, observed_at: str) -> list[dict[str, Any]]:
     output: list[dict[str, Any]] = []
     for entry in payload.get(key) or []:
@@ -248,6 +265,8 @@ def equipment_list(payload: dict[str, Any]) -> list[dict[str, Any]] | None:
                     "item_id": item["id"],
                     "name": equipped.get("name") or str(item["id"]),
                     "name_locale": "en_US",
+                    **({'item_level': equipped['level']['value']} if isinstance(equipped.get('level'), dict)
+                       and isinstance(equipped['level'].get('value'), int) and equipped['level']['value'] > 0 else {}),
                 }
             )
     return sorted(output, key=lambda item: item["slot"])
@@ -408,6 +427,10 @@ def prune_state(state: dict[str, Any], now: datetime, retention_days: int) -> No
         if (parse_time(member.get("last_seen_at")) or cutoff) >= cutoff
     }
     for member in state["members"].values():
+        for field in ('race', 'gender', 'specialization', 'experience'):
+            value = member.get(field)
+            if value is not None and (not isinstance(value, dict) or not parse_time(value.get('observed_at')) or parse_time(value['observed_at']) < cutoff):
+                member.pop(field, None)
         for dataset, fields in (("professions", ("primary_professions", "secondary_professions")),
                                 ("equipment", ("equipment",)),
                                 ("dungeons", ("dungeon_evidence",))):
@@ -450,11 +473,13 @@ def public_projection(
                 "name": stored["name"],
                 "class": {**stored["class"], "name": CLASS_COLORS.get(stored["class"]["id"], (stored["class"]["name"],))[0]},
                 "level": stored["level"],
+                **{field: copy.deepcopy(stored[field]) for field in ('race', 'gender', 'specialization', 'experience') if stored.get(field)},
                 "details_eligible": stored.get("details_eligible", stored["level"] >= 10),
                 "primary_professions": [english_profession(p) for p in stored.get("primary_professions", [])],
                 "secondary_professions": [english_profession(p) for p in stored.get("secondary_professions", [])],
                 "equipment": [{"slot": item["slot"], "item_id": item["item_id"],
-                               "name": item["name"] if item.get("name_locale") == "en_US" else f"Item #{item['item_id']}"}
+                               "name": item["name"] if item.get("name_locale") == "en_US" else f"Item #{item['item_id']}",
+                               **({'item_level': item['item_level']} if isinstance(item.get('item_level'), int) else {})}
                               for item in stored.get("equipment", [])],
                 "progress_7d": [
                     event for event in member_events if not event["kind"].startswith("equipment:")
@@ -577,6 +602,7 @@ def collect(
                     incoming["class"] = profile_class
                 if isinstance(profile.data.get("level"), int):
                     incoming["level"] = profile.data["level"]
+                incoming.update(profile_details(profile.data, observed_at))
             professions = request(
                 f"/profile/wow/character/{incoming['slug']}/professions", "professions", incoming["slug"], eligible
             )

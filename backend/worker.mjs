@@ -97,7 +97,7 @@ export async function handle(request,env,now=new Date()) {
         if(!response.ok)return new Response('Published game data unavailable',{status:503,headers:{'Cache-Control':'no-store'}});
         return new Response(response.body,{headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'}});
       }
-      if(!['/','/index.html','/app.js','/styles.css','/favicon.svg','/service.json','/logo-light.svg','/logo-dark.svg','/icon-180.png','/icon-192.png','/icon-512.png','/manifest.webmanifest'].includes(path))return new Response('Not found',{status:404});
+      if(!['/','/index.html','/app.js','/styles.css','/favicon.svg','/service.json','/logo-light.svg','/logo-dark.svg','/icon-180.png','/icon-192.png','/icon-512.png','/manifest.webmanifest'].includes(path)&&!/^\/assets\/game\/(?:class-\d+|profession-\d+|race-\d+-(?:male|female))\.jpg$/.test(path))return new Response('Not found',{status:404});
       if(!env.ASSETS)return new Response('Account app not configured',{status:503});
       const url=new URL(request.url);url.pathname=path==='/'?'/index.html':path;
       const asset=await env.ASSETS.fetch(new Request(url,{method:'GET'}));const headers=new Headers(asset.headers);headers.set('Referrer-Policy','no-referrer');headers.set('X-Frame-Options','DENY');headers.set('X-Content-Type-Options','nosniff');if(path==='/'||path==='/index.html')headers.set('Cache-Control','no-store');
