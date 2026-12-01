@@ -6,8 +6,9 @@ import {localDB} from '../backend/local-db.mjs';
 import {agendaSlots} from '../backend/calendar.mjs';
 const NOW=new Date('2026-12-01T10:00:00Z');
 async function setup(){
- const env={DB:localDB(),LEGACY_AUTH_ENABLED:'true',ORGANIZER_KEY:'isolated-fixture-key-000000000000000000',TELEGRAM_ENABLED:'true',TELEGRAM_BOT_TOKEN:'123456:'+ 'x'.repeat(30),TELEGRAM_CHAT_ID:'-100123456',TELEGRAM_CHAT_TYPE:'supergroup',TEST_ROSTER:{members:Array.from({length:7},(_,i)=>({id:String(i),name:'Character '+i}))},TEST_CATALOG:{dungeons:[{id:'a',name:'Hall of Thanes',party_size:5},{id:'b',name:'The Deadmines',party_size:5}]}};
- const calls=[],messages=new Map();let fail=null,onSend=null,nextId=1,now=NOW;
+ let now=NOW,dbNow=NOW.getTime();
+ const env={DB:localDB(':memory:',{clock:()=>dbNow}),LEGACY_AUTH_ENABLED:'true',ORGANIZER_KEY:'isolated-fixture-key-000000000000000000',TELEGRAM_ENABLED:'true',TELEGRAM_BOT_TOKEN:'123456:'+ 'x'.repeat(30),TELEGRAM_CHAT_ID:'-100123456',TELEGRAM_CHAT_TYPE:'supergroup',TEST_ROSTER:{members:Array.from({length:7},(_,i)=>({id:String(i),name:'Character '+i}))},TEST_CATALOG:{dungeons:[{id:'a',name:'Hall of Thanes',party_size:5},{id:'b',name:'The Deadmines',party_size:5}]}};
+ const calls=[],messages=new Map();let fail=null,onSend=null,nextId=1;
  env.TEST_TELEGRAM_FETCH=async(url,request)=>{const method=url.split('/').pop(),body=JSON.parse(request.body);calls.push({method,body});if(fail){const f=await fail(method,body);if(f)return f;}
   let result;if(method==='getMe')result={id:123456};else if(method==='getChat')result={id:Number(env.TELEGRAM_CHAT_ID),type:'supergroup',permissions:{can_send_messages:true}};else if(method==='getChatMember')result={status:'member'};else {if(onSend)await onSend();const id=body.message_id||nextId++;messages.set(id,body);result={message_id:id,chat:{id:Number(env.TELEGRAM_CHAT_ID)}};}return Response.json({ok:true,result});};
  async function call(path,credential,body){const r=await handle(new Request('https://api.local'+path,{method:body?'POST':'GET',headers:{...(credential?{Authorization:'Bearer '+credential}:{}),'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),env,now);return {status:r.status,data:await r.json()};}
@@ -15,10 +16,138 @@ async function setup(){
  const slot=agendaSlots(NOW)[0].slot,cmd=body=>({request_id:crypto.randomUUID(),slot,...body});
  const propose=(extra={})=>call('/propose',users[0].credential,cmd({dungeon_id:'a',...extra}));
  const reserve=(i,role,revision=1)=>call('/reserve',users[i].credential,cmd({character_id:String(i),role,revision}));
- async function drain(seconds=4){now=new Date(now.getTime()+seconds*1000);return Telegram.drain(env,now);}
+ async function drain(seconds=4){now=new Date(now.getTime()+seconds*1000);dbNow+=seconds*1000;return Telegram.drain(env,now);}
  async function job(){return env.DB.prepare('SELECT * FROM telegram_outbox ORDER BY rowid DESC LIMIT 1').first();}
- return {env,call,users,slot,cmd,propose,reserve,drain,job,calls,messages,setFail:f=>fail=f,onSend:f=>onSend=f,now:()=>now,close:()=>env.DB.close()};
+ return {env,call,users,slot,cmd,propose,reserve,drain,job,calls,messages,setFail:f=>fail=f,onSend:f=>onSend=f,now:()=>now,clock:()=>dbNow,advance:ms=>dbNow+=ms,close:()=>env.DB.close()};
 }
+
+// Hooks run immediately before SQLite executes a prepared statement. Advancing
+// its injected clock here reproduces expiry after preparation/earlier reads.
+function beforeSQL(s,match,hook){
+ const prepare=s.env.DB.prepare;let armed=true;
+ s.env.DB.prepare=(sql,...args)=>{
+  const wrap=statement=>({...statement,bind(...values){return wrap(statement.bind(...values));},...Object.fromEntries(['run','first','all'].map(method=>[method,async()=>{if(armed&&match(sql)){armed=false;await hook();}return statement[method]();}]))});
+  return wrap(prepare(sql,...args));
+ };
+}
+async function snapshot(s){return {control:await s.env.DB.prepare('SELECT * FROM telegram_control').first(),job:await s.job()};}
+async function replaceLease(s){
+ s.advance(120000);
+ const acquired=await s.env.DB.prepare("UPDATE telegram_control SET lease_token='replacement-holder',lease_until=?,next_at=?,config_hash='newer-config',bot_id=987,paused=0 WHERE id=1 AND lease_until<=?").bind(s.clock()+120000,s.clock()+60000,s.clock()).run();assert.equal(acquired.meta.changes,1);
+}
+
+test('idle ticks read once without acquiring or releasing the lease',async()=>{
+ const s=await setup();try{const before=await snapshot(s),sql=[],prepare=s.env.DB.prepare;s.env.DB.prepare=(query,...args)=>{sql.push(query);return prepare(query,...args);};for(let i=0;i<5;i++)assert.equal((await s.drain()).state,'idle');assert.equal(sql.length,5);assert.equal(sql.every(query=>query.startsWith('SELECT ')),true);assert.equal(s.calls.length,0);assert.deepEqual(await snapshot(s),before);
+ }finally{s.close();}
+});
+test('deferred, blocked and paused work causes no idle lease writes or upstream calls',async()=>{
+ for(const variant of ['deferred','blocked','paused','rate_limited']){const s=await setup();try{await s.propose();if(variant==='deferred')await s.env.DB.prepare('UPDATE telegram_outbox SET next_at=?').bind(s.clock()+60000).run();if(variant==='blocked')await s.env.DB.prepare("UPDATE telegram_outbox SET state='blocked'").run();if(variant==='paused')await s.env.DB.prepare('UPDATE telegram_control SET paused=1').run();if(variant==='rate_limited')await s.env.DB.prepare('UPDATE telegram_control SET next_at=?').bind(s.clock()+60000).run();const before=await snapshot(s);await s.drain();assert.deepEqual(await snapshot(s),before,variant);assert.equal(s.calls.length,0);
+ }finally{s.close();}}
+});
+test('enqueue after an idle read is recovered by the next scheduled drain',async()=>{
+ const s=await setup();try{const prepare=s.env.DB.prepare;s.env.DB.prepare=(sql,...args)=>{const statement=prepare(sql,...args);if(sql.startsWith('SELECT ')&&sql.includes(' AS has_work'))return {...statement,async first(){const result=await statement.first();s.env.DB.prepare=prepare;assert.equal((await s.propose()).status,200);return result;}};return statement;};assert.equal((await s.drain()).state,'idle');assert.equal(s.calls.length,0);assert.equal((await s.drain()).state,'delivered');assert.equal(s.messages.size,1);
+ }finally{s.close();}
+});
+test('work disappearing after the ready read cannot acquire an idle lease',async()=>{
+ const s=await setup();try{await s.propose();const before=(await snapshot(s)).control;beforeSQL(s,sql=>sql.startsWith('UPDATE telegram_control SET lease_token=?'),async()=>s.env.DB.prepare("UPDATE telegram_outbox SET state='disabled'").run());assert.equal((await s.drain()).state,'busy');assert.deepEqual((await snapshot(s)).control,before);assert.equal(s.calls.length,0);await s.reserve(1,'healer');assert.equal((await s.drain()).state,'delivered');
+ }finally{s.close();}
+});
+test('interrupted known-message edits remain eligible and never create another announcement',async()=>{
+ const s=await setup();try{await s.propose();await s.drain();await s.reserve(1,'healer');await s.env.DB.prepare("UPDATE telegram_outbox SET state='sending'").run();assert.equal((await s.drain()).state,'delivered');assert.equal((await s.job()).state,'synced');assert.equal(s.calls.filter(c=>c.method==='sendMessage').length,1);assert.equal(s.calls.filter(c=>c.method==='editMessageText').length,1);
+ }finally{s.close();}
+});
+test('explicit queue resume validates the actual destination even without pending proposals',async()=>{
+ const s=await setup();try{await s.env.DB.prepare("UPDATE telegram_control SET paused=2,config_hash='stale-validation'").run();assert.equal((await s.drain()).state,'queue_resumed');assert.equal((await snapshot(s)).control.paused,0);assert.deepEqual(s.calls.map(c=>c.method),['getMe','getChat','getChatMember']);assert.equal(s.messages.size,0);
+ }finally{s.close();}
+});
+test('queue resume fails closed on permissions, destination mismatch and unsupported channel',async()=>{
+ for(const variant of ['denied','wrong_chat','channel','restricted_left']){const s=await setup();try{await s.env.DB.prepare('UPDATE telegram_control SET paused=2').run();s.setFail(method=>variant==='restricted_left'&&method==='getChatMember'?Response.json({ok:true,result:{status:'restricted',can_send_messages:true,is_member:false}}):variant==='denied'&&method==='getChatMember'?Response.json({ok:false,error_code:403},{status:403}):method==='getChat'&&['wrong_chat','channel'].includes(variant)?Response.json({ok:true,result:{id:variant==='wrong_chat'?-999:-100123456,type:variant==='channel'?'channel':'supergroup'}}):null);assert.equal((await s.drain()).state,'blocked');assert.equal((await snapshot(s)).control.paused,1);const calls=s.calls.length;await s.drain(500);assert.equal(s.calls.length,calls);assert.equal(s.messages.size,0);
+ }finally{s.close();}}
+});
+test('queue validation respects rate limits, retries transient failure and cannot resume on an expired lease',async()=>{
+ const s=await setup();try{await s.env.DB.prepare('UPDATE telegram_control SET paused=2,next_at=?').bind(s.clock()+120000).run();assert.equal((await s.drain()).state,'busy');assert.equal(s.calls.length,0);s.advance(120000);s.setFail(method=>method==='getMe'?new Response('{}',{status:503}):null);assert.equal((await s.drain(0)).state,'preflight_retry');let ctl=(await snapshot(s)).control;assert.equal(ctl.paused,2);assert.equal(ctl.next_at,s.clock()+300000);const calls=s.calls.length;await s.drain(30);assert.equal(s.calls.length,calls);s.advance(300000);s.setFail(null);beforeSQL(s,sql=>sql.startsWith('UPDATE telegram_control SET config_hash='),()=>s.advance(120000));assert.equal((await s.drain(0)).state,'lease_lost');assert.equal((await snapshot(s)).control.paused,2);assert.equal((await s.drain()).state,'queue_resumed');assert.equal(s.messages.size,0);
+ }finally{s.close();}
+});
+test('permission recovery revalidates before editing a reviewed pending proposal and never sends another announcement',async()=>{
+ const s=await setup();try{await s.propose();await s.drain();await s.reserve(1,'healer');s.setFail(method=>method==='editMessageText'?Response.json({ok:false,error_code:403},{status:403}):null);assert.equal((await s.drain()).state,'blocked');await s.env.DB.prepare("UPDATE telegram_outbox SET state='pending',attempts=0,last_error=NULL").run();const calls=s.calls.length;await s.drain();assert.equal(s.calls.length,calls);await s.env.DB.prepare('UPDATE telegram_control SET paused=2,config_hash=NULL').run();s.setFail(null);s.advance(Math.max((await s.job()).next_at,(await snapshot(s)).control.next_at)-s.clock()+1);assert.equal((await s.drain(0)).state,'delivered');assert.equal((await snapshot(s)).control.paused,0);assert.equal((await s.job()).state,'synced');assert.equal(s.calls.filter(c=>c.method==='getChatMember').length,2);assert.equal(s.calls.filter(c=>c.method==='sendMessage').length,1);assert.equal(s.messages.size,1);
+ }finally{s.close();}
+});
+test('queue-only preflight 429 uses the provider deadline; malformed retry_after uses a safe cooldown',async()=>{
+ for(const retry of [600,0,-1,'invalid',1e30]){const s=await setup();try{await s.env.DB.prepare('UPDATE telegram_control SET paused=2').run();s.setFail(method=>method==='getMe'?Response.json({ok:false,error_code:429,parameters:{retry_after:retry}},{status:429}):null);assert.equal((await s.drain()).state,'preflight_retry');const ctl=(await snapshot(s)).control;assert.equal(ctl.paused,2);assert.equal(ctl.next_at,s.clock()+(retry===600?600:60)*1000);const calls=s.calls.length;await s.drain(0);assert.equal(s.calls.length,calls);
+ }finally{s.close();}}
+});
+test('roster, catalog and preflight outages back off without spending seven prior delivery failures',async()=>{
+ for(const stage of ['roster','catalog','preflight']){const s=await setup();try{await s.propose();await s.drain();await s.reserve(1,'healer');await s.env.DB.prepare('UPDATE telegram_outbox SET attempts=7').run();if(stage==='preflight'){await s.env.DB.prepare('UPDATE telegram_control SET config_hash=NULL').run();s.setFail(method=>method==='getMe'?new Response('{}',{status:503}):null);}else{s.env[stage==='roster'?'TEST_ROSTER':'TEST_CATALOG']=null;s.env.TEST_GAME_FETCH=async()=>new Response('{}',{status:503});}
+  for(let i=0;i<9;i++){if(i)s.advance(Math.max((await s.job()).next_at,(await snapshot(s)).control.next_at)-s.clock()+1);assert.equal((await s.drain(i?0:4)).state,'pending',stage);const job=await s.job(),error=JSON.parse(job.last_error);assert.equal(job.attempts,7);assert.equal(error.stage,stage==='preflight'?'preflight':'source');if(stage!=='preflight')assert.equal(error.dataset,stage);assert.equal(error.retry_count,i+1);assert.equal(job.next_at-s.clock(),Math.min(3600,30*2**Math.min(i,7))*1000);assert.equal((await snapshot(s)).control.next_at>=job.next_at,true);const count=s.calls.length;await s.drain(0);assert.equal(s.calls.length,count);}
+  assert.equal(s.calls.filter(c=>c.method==='editMessageText').length,0);
+ }finally{s.close();}}
+});
+test('actual edits exhaust their budget at eight failures while 429 rejection does not consume it',async()=>{
+ const s=await setup();try{await s.propose();await s.drain();await s.reserve(1,'healer');s.setFail(method=>method==='editMessageText'?new Response('{}',{status:503}):null);for(let n=1;n<=8;n++){if(n>1)s.advance(Math.max((await s.job()).next_at,(await snapshot(s)).control.next_at)-s.clock()+1);assert.equal((await s.drain(n===1?4:0)).state,n===8?'blocked':'pending');assert.equal((await s.job()).attempts,n);}const count=s.calls.length;await s.drain(7200);assert.equal(s.calls.length,count);assert.equal(s.messages.size,1);
+ }finally{s.close();}
+ const r=await setup();try{await r.propose();await r.drain();await r.reserve(1,'healer');await r.env.DB.prepare('UPDATE telegram_outbox SET attempts=7').run();r.setFail(method=>method==='editMessageText'?Response.json({ok:false,error_code:429,parameters:{retry_after:120}},{status:429}):null);assert.equal((await r.drain()).state,'pending');assert.equal((await r.job()).attempts,7);assert.equal((await r.job()).next_at,r.clock()+120000);const count=r.calls.length;for(let i=0;i<4;i++)await r.drain(10);assert.equal(r.calls.length,count);r.advance(120000);r.setFail(method=>method==='editMessageText'?new Response('{}',{status:503}):null);assert.equal((await r.drain(0)).state,'blocked');assert.equal((await r.job()).attempts,8);
+ }finally{r.close();}
+});
+test('preflight 429 never spends delivery budget and paid broadcasts are explicitly disabled',async()=>{
+ const s=await setup();try{await s.propose();await s.env.DB.prepare('UPDATE telegram_outbox SET attempts=7').run();s.setFail(method=>method==='getMe'?Response.json({ok:false,error_code:429,parameters:{retry_after:600}},{status:429}):null);assert.equal((await s.drain()).state,'pending');assert.equal((await s.job()).attempts,7);assert.equal((await snapshot(s)).control.next_at,s.clock()+600000);assert.equal(JSON.parse((await s.job()).last_error).stage,'preflight');s.advance(600000);s.setFail(null);assert.equal((await s.drain(0)).state,'delivered');assert.equal(s.calls.find(c=>c.method==='sendMessage').body.allow_paid_broadcast,false);
+ }finally{s.close();}
+});
+test('a concurrent proposal update cannot discard a preflight retry_after deadline',async()=>{
+ const s=await setup();try{await s.propose();s.setFail(async method=>{if(method==='getMe'){s.setFail(null);assert.equal((await s.reserve(1,'healer')).status,200);return Response.json({ok:false,error_code:429,parameters:{retry_after:600}},{status:429});}});await s.drain();assert.equal((await s.job()).version,2);assert.equal((await s.job()).attempts,0);assert.equal((await snapshot(s)).control.next_at,s.clock()+600000);const count=s.calls.length;await s.drain(500);assert.equal(s.calls.length,count);s.advance(100000);assert.equal((await s.drain(0)).state,'delivered');assert.equal(s.messages.size,1);
+ }finally{s.close();}
+});
+test('proposal/outbox retention is measured from departure, not proposal creation',async()=>{
+ const s=await setup();try{await s.propose();const id=(await s.job()).proposal_id,p=await Telegram.readProposal(s.env,id);await s.env.DB.prepare("UPDATE proposal_instances SET created_at='2026-09-01T00:00:00Z'").run();await Telegram.cleanup(s.env,NOW);assert.ok(await s.job());await Telegram.cleanup(s.env,new Date(Date.parse(p.starts_at)+30*86400000-1));assert.ok(await s.job());await Telegram.cleanup(s.env,new Date(Date.parse(p.starts_at)+30*86400000+1));assert.equal(await s.job(),null);
+ }finally{s.close();}
+});
+
+test('lease expires during preflight: no validation persistence, send, pacing or release by expired holder',async()=>{
+ const s=await setup();try{await s.propose();s.setFail(method=>{if(method==='getChatMember')s.advance(120000);});assert.equal((await s.drain()).state,'lease_lost');const a=await snapshot(s);assert.equal(a.control.config_hash,null);assert.ok(a.control.lease_token);assert.equal(a.control.lease_until,s.clock());assert.equal(a.control.next_at,0);assert.equal(a.job.state,'pending');assert.equal(s.messages.size,0);
+ }finally{s.close();}
+});
+test('database clock rejects a preflight write prepared before expiration or a replacement lease',async()=>{
+ for(const replacement of [false,true]){const s=await setup();try{await s.propose();let newer;beforeSQL(s,sql=>sql.startsWith('UPDATE telegram_control SET config_hash='),async()=>{if(replacement)await replaceLease(s);else s.advance(120000);newer=await snapshot(s);});assert.equal((await s.drain()).state,'lease_lost');assert.deepEqual(await snapshot(s),newer);assert.equal(s.messages.size,0);
+ }finally{s.close();}}
+});
+test('accepted first send loses lease before acknowledgement: next holder classifies ambiguity without resend',async()=>{
+ const s=await setup();try{await s.propose();s.onSend(()=>s.advance(120000));assert.equal((await s.drain()).state,'lease_lost');assert.equal(s.messages.size,1);assert.equal((await s.job()).state,'sending');assert.equal((await s.job()).message_id,null);s.onSend(null);await s.reserve(1,'healer');await s.drain();assert.equal((await s.job()).state,'ambiguous');await s.drain(500);assert.equal(s.calls.filter(c=>c.method==='sendMessage').length,1);
+ }finally{s.close();}
+});
+test('stale sender resumes after another real drain acquired the expired lease',async()=>{
+ const s=await setup();try{await s.propose();let newer;s.onSend(async()=>{s.onSend(null);s.advance(120000);assert.equal((await s.drain(0)).state,'idle');assert.equal((await s.job()).state,'ambiguous');newer=await snapshot(s);});assert.equal((await s.drain()).state,'lease_lost');assert.deepEqual(await snapshot(s),newer);assert.equal(s.messages.size,1);await s.drain();assert.equal(s.calls.filter(c=>c.method==='sendMessage').length,1);
+ }finally{s.close();}
+});
+test('replacement lease fences interrupted classification, suppression, claim and acknowledgement',async()=>{
+ const stages=[
+  ['classification',sql=>sql.startsWith("UPDATE telegram_outbox SET state=CASE WHEN message_id IS NULL")],
+  ['suppression',sql=>sql.startsWith("UPDATE telegram_outbox SET state='suppressed'")],
+  ['claim',sql=>sql.startsWith("UPDATE telegram_outbox SET state='sending'")],
+  ['acknowledgement',sql=>sql.startsWith('UPDATE telegram_outbox SET message_id=')]
+ ];
+ for(const [stage,match] of stages)for(const replacement of [false,true]){const s=await setup();try{await s.propose();if(stage==='classification')await s.env.DB.prepare("UPDATE telegram_outbox SET state='sending'").run();if(stage==='suppression')await s.call('/cancel',s.users[0].credential,s.cmd({revision:1}));let newer;beforeSQL(s,match,async()=>{if(replacement)await replaceLease(s);else s.advance(120000);newer=await snapshot(s);});assert.notEqual((await s.drain()).state,'delivered',stage);assert.ok(newer,stage);assert.deepEqual(await snapshot(s),newer,stage);assert.equal(s.calls.filter(c=>c.method==='sendMessage').length,stage==='acknowledgement'?1:0,stage);
+ }finally{s.close();}}
+});
+test('atomic version claim rejects proposal changes after rendering and before the send mutation',async()=>{
+ const s=await setup();try{await s.propose();beforeSQL(s,sql=>sql.startsWith("UPDATE telegram_outbox SET state='sending'"),async()=>{assert.equal((await s.reserve(1,'healer')).status,200);});assert.equal((await s.drain()).state,'superseded');assert.equal(s.messages.size,0);assert.equal((await s.job()).version,2);await s.drain();assert.match([...s.messages.values()][0].text,/Healer/);assert.match([...s.messages.values()][0].text,/4 posti liberi/);
+ }finally{s.close();}
+});
+test('concurrent first-send update keeps the delivered ID and edits the newer version instead of sending again',async()=>{
+ const s=await setup();try{await s.propose();s.onSend(async()=>{s.onSend(null);await s.reserve(1,'healer');});assert.equal((await s.drain()).state,'delivered');let job=await s.job();assert.equal(job.state,'pending');assert.equal(job.version,2);assert.equal(job.delivered_version,1);assert.equal(job.message_id,1);await s.drain();job=await s.job();assert.equal(job.state,'synced');assert.equal(job.delivered_version,2);assert.equal(s.messages.size,1);assert.equal(s.calls.filter(c=>c.method==='sendMessage').length,1);
+ }finally{s.close();}
+});
+test('an older failure cannot block, back off or pause a concurrently updated proposal',async()=>{
+ const s=await setup();try{await s.propose();s.setFail(async method=>{if(method==='sendMessage'){s.setFail(null);await s.reserve(1,'healer');return Response.json({ok:false,error_code:403},{status:403});}});assert.equal((await s.drain()).state,'pending');const job=await s.job();assert.equal(job.version,2);assert.equal(job.next_at,0);assert.equal(job.attempts,0);assert.equal((await snapshot(s)).control.paused,0);await s.drain();assert.equal((await s.job()).state,'synced');assert.equal(s.messages.size,1);
+ }finally{s.close();}
+});
+test('stale failure handlers cannot persist errors, pause, rate-limit or reschedule a replacement holder',async()=>{
+ const stages=[['failure',sql=>sql.startsWith('UPDATE telegram_outbox SET state=CASE WHEN version='),503],['pause',sql=>sql.startsWith('UPDATE telegram_control SET paused=1'),403],['retry',sql=>sql.startsWith('UPDATE telegram_control SET next_at=MAX'),429]];
+ for(const [stage,match,status] of stages)for(const replacement of [false,true]){const s=await setup();try{await s.propose();s.setFail(method=>method==='sendMessage'?Response.json({ok:false,error_code:status,parameters:{retry_after:120}},{status}):null);let newer;beforeSQL(s,match,async()=>{if(replacement)await replaceLease(s);else s.advance(120000);newer=await snapshot(s);});assert.notEqual((await s.drain()).state,'delivered',stage);assert.ok(newer,stage);assert.deepEqual(await snapshot(s),newer,stage);
+ }finally{s.close();}}
+});
+test('expired holder cannot release its lease or apply final pacing after a successful acknowledgement',async()=>{
+ const s=await setup();try{await s.propose();let newer;beforeSQL(s,sql=>sql.startsWith('UPDATE telegram_control SET lease_until=0'),async()=>{s.advance(120000);newer=await snapshot(s);});assert.equal((await s.drain()).state,'delivered');assert.deepEqual(await snapshot(s),newer);assert.ok(newer.control.lease_token);assert.equal(newer.job.state,'synced');
+ }finally{s.close();}
+});
 test('one committed proposal, actual seats, idempotent submissions and quiet same-message updates',async()=>{
  const s=await setup();try{
   const body=s.cmd({dungeon_id:'a'});assert.equal((await s.call('/propose',s.users[0].credential,body)).status,200);await s.call('/propose',s.users[0].credential,body);assert.equal((await s.job()).version,1);
@@ -45,6 +174,21 @@ test('ambiguous first send and interrupted first send never blindly duplicate a 
 test('a D1 acknowledgement failure after accepted send cannot cause another announcement',async()=>{
  const s=await setup();try{await s.propose();const prepare=s.env.DB.prepare;let fail=true;s.env.DB.prepare=(...args)=>{const statement=prepare(...args);if(args[0].startsWith('UPDATE telegram_outbox SET message_id='))return {bind(...values){const bound=statement.bind(...values);return {...bound,async run(){if(fail){fail=false;throw Error('private database details');}return bound.run();}};}};return statement;};
   assert.equal((await s.drain()).state,'ambiguous');assert.equal(s.messages.size,1);assert.equal((await s.job()).state,'ambiguous');assert.match((await s.job()).last_error,/delivery_unconfirmed/);assert.doesNotMatch((await s.job()).last_error,/private database/);await s.reserve(1,'healer');await s.drain(500);assert.equal(s.calls.filter(c=>c.method==='sendMessage').length,1);
+ }finally{s.close();}
+});
+test('conflicting first-send acknowledgement cannot steal another binding or automatically resend',async()=>{
+ const s=await setup();try{await s.propose();const original=(await s.job()).proposal_id,other='b'.repeat(32);
+  await s.env.DB.prepare('INSERT INTO proposal_instances VALUES (?,?,?,?,?,?,?,?,?,?)').bind(other,'other-slot','2026-12-22T20:00:00Z','a',s.users[0].id,1,0,1,'now','now').run();
+  await s.env.DB.prepare("INSERT INTO telegram_outbox(proposal_id,state,bot_id,chat_id,message_id,delivered_version,updated_at) VALUES (?,'synced',123456,'-100123456',1,1,'now')").bind(other).run();
+  const before=await s.env.DB.prepare('SELECT * FROM telegram_outbox WHERE proposal_id=?').bind(other).first();
+  assert.equal((await s.drain()).state,'ambiguous');const losing=await s.env.DB.prepare('SELECT * FROM telegram_outbox WHERE proposal_id=?').bind(original).first();assert.equal(losing.message_id,null);assert.equal(losing.delivered_version,0);assert.match(losing.last_error,/message_binding_conflict/);
+  assert.deepEqual(await s.env.DB.prepare('SELECT * FROM telegram_outbox WHERE proposal_id=?').bind(other).first(),before);await s.reserve(1,'healer');await s.drain(500);assert.equal(s.calls.filter(c=>c.method==='sendMessage').length,1);assert.equal((await s.env.DB.prepare('SELECT COUNT(*) n FROM telegram_outbox WHERE message_id=1').first()).n,1);
+ }finally{s.close();}
+});
+test('conflicting edit acknowledgement blocks delivery while preserving both existing bindings',async()=>{
+ const s=await setup();try{await s.propose();await s.drain();const original=(await s.job()).proposal_id,other='c'.repeat(32);
+  await s.env.DB.prepare('INSERT INTO proposal_instances VALUES (?,?,?,?,?,?,?,?,?,?)').bind(other,'other-slot','2026-12-22T20:00:00Z','a',s.users[0].id,1,0,1,'now','now').run();await s.env.DB.prepare("INSERT INTO telegram_outbox(proposal_id,state,bot_id,chat_id,message_id,updated_at) VALUES (?,'synced',123456,'-100123456',2,'now')").bind(other).run();
+  await s.reserve(1,'healer');s.setFail(method=>method==='editMessageText'?Response.json({ok:true,result:{message_id:2,chat:{id:-100123456}}}):null);assert.equal((await s.drain()).state,'blocked');const row=await s.env.DB.prepare('SELECT * FROM telegram_outbox WHERE proposal_id=?').bind(original).first();assert.equal(row.message_id,1);assert.match(row.last_error,/message_binding_conflict/);await s.drain(500);assert.equal(s.calls.filter(c=>c.method==='sendMessage').length,1);assert.equal((await s.env.DB.prepare('SELECT message_id FROM telegram_outbox WHERE proposal_id=?').bind(other).first()).message_id,2);
  }finally{s.close();}
 });
 test('rate limit respects retry_after, edits recover from outage, permissions pause and deleted messages block',async()=>{

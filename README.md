@@ -97,8 +97,9 @@ authentication failures, source outages and unusable output preserve the last wo
 23 days plus at most seven days in artifact storage; old observations and old artifact copies are actually removed.
 Failed refreshes retain valid values and their original observation timestamps. Public events cover seven days.
 
-D1 keeps accounts/preferences, sessions and transactional booking data separately. Groups, positive confirmations,
-audit and command records expire after 30 days. Negative completion corrections are user preferences, not re-dated
+D1 keeps accounts/preferences, sessions and transactional booking data separately. Group/proposal and Telegram outbox
+history expires 30 days after scheduled departure (`starts_at`), not creation. Positive confirmations expire 30 days after
+confirmation; audit and command records expire 30 days after creation. Negative completion corrections are user preferences, not re-dated
 Blizzard observations; character-association deletion cascades them. Collector icon caches obey state retention.
 If no publication succeeds for 30 days, disable Pages until refreshed: static hosting does not expire its files automatically.
 The Worker cron also performs cleanup. See [current shared-service operations](docs/shared-service.md).

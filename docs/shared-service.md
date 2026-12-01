@@ -47,7 +47,8 @@ optional icon failures do not make a valid roster unusable. Rendering uses publi
 
 ## Retention and deployment
 
-Groups, positive confirmations, audit and idempotency commands expire after 30 days. Sessions, proofs and tokens have
+Group/proposal and Telegram outbox history expires 30 days after scheduled departure (`starts_at`), not proposal creation.
+Positive confirmations expire 30 days after confirmation; audit and idempotency commands expire 30 days after creation. Sessions, proofs and tokens have
 separate cleanup. Negative corrections are account preferences and cascade when the character association is removed.
 D1 contains no collector comparison state; no D1 database is published in GitHub artifacts.
 Collector state/artifact retention and the public seven-day event window remain unchanged.
