@@ -8,21 +8,25 @@ const reply=value=>new Response(JSON.stringify(value),{headers:{'Content-Type':'
 const key=id=>'quote:'+MARKET.house_key+':'+id;
 async function cached(env,key){const row=await env.DB.prepare('SELECT * FROM auction_cache WHERE key=?').bind(key).first();return row?{...row,data:JSON.parse(row.value)}:null;}
 async function put(env,key,data,now,failed=false){await env.DB.prepare('INSERT INTO auction_cache VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,checked_at=excluded.checked_at,failed=excluded.failed').bind(key,JSON.stringify(data),now.toISOString(),failed?1:0).run();}
-const fresh=(row,now)=>row&&now.getTime()-Date.parse(row.checked_at)<MARKET.fresh_ms;
+// Transient failures must not hide a recovered provider for fifteen minutes.
+// Successful quotes keep the normal freshness interval; Retry-After is also
+// enforced by the shared gate before any outbound request.
+const fresh=(row,now)=>row&&now.getTime()-Date.parse(row.checked_at)<(row.failed===1?60000:MARKET.fresh_ms);
 async function diagnostic(env,path,reason,status=null){await put(env,'diagnostic:'+MARKET.house_key,{path:path.split('?')[0],reason,http_status:status,observed_at:new Date().toISOString()},new Date(),true);}
-async function upstream(env,path,budget){
+async function upstream(env,path,budget,binary=false){
  // D1 is the shared throttle across isolates. Reserve the next slot atomically;
  // no Blizzard credentials, cookies or headers are forwarded to this provider.
  const now=Date.now();
- const gate=await env.DB.prepare('INSERT INTO auction_gate VALUES (1,?) ON CONFLICT(id) DO UPDATE SET next_at=MAX(auction_gate.next_at,?)+1100 WHERE auction_gate.next_at<=? RETURNING next_at').bind(now+1100,now,now+2200).first();
+ const gate=await env.DB.prepare('INSERT INTO auction_gate VALUES (1,?) ON CONFLICT(id) DO UPDATE SET next_at=MAX(auction_gate.next_at,?)+1100 WHERE auction_gate.next_at<=? RETURNING next_at').bind(now+1100,now,now+(binary?0:2200)).first();
  if(!gate)throw Error('provider_backoff');
  const delay=gate.next_at-1100-now;if(delay>0)await new Promise(resolve=>setTimeout(resolve,delay));
  const remaining=(budget?.deadline??Date.now()+30000)-Date.now();if(remaining<=0){await diagnostic(env,path,'budget_exhausted');throw Error('provider_unavailable');}
- let response;try{response=await (env.TEST_AUCTION_FETCH||fetch)(MARKET.origin+path,{headers:{Accept:'application/json'},redirect:'manual',signal:AbortSignal.timeout(Math.min(20000,remaining))});}catch(e){await diagnostic(env,path,['TimeoutError','AbortError'].includes(e?.name)?'timeout':'network');throw Error('provider_unavailable');}
+ let response;try{response=await (env.TEST_AUCTION_FETCH||fetch)(MARKET.origin+path,{headers:{Accept:binary?'image/jpeg,image/png,image/webp':'application/json'},redirect:'manual',signal:AbortSignal.timeout(Math.min(20000,remaining))});}catch(e){await diagnostic(env,path,['TimeoutError','AbortError'].includes(e?.name)?'timeout':'network');throw Error('provider_unavailable');}
  if(!response.ok){
   if(response.status===429||response.status===503){const value=response.headers.get('Retry-After');const seconds=Number(value);const retry=value?(Number.isFinite(seconds)?Date.now()+Math.max(1,seconds)*1000:Date.parse(value)):Date.now()+60000;await env.DB.prepare('UPDATE auction_gate SET next_at=MAX(next_at,?) WHERE id=1').bind(Number.isFinite(retry)?retry:Date.now()+60000).run();}
   await diagnostic(env,path,'http',response.status);throw Error('provider_http_'+response.status);
  }
+ if(binary)return response;
  try{return await response.json();}catch(e){await diagnostic(env,path,['TimeoutError','AbortError'].includes(e?.name)?'timeout':'invalid_json',response.status);throw Error('provider_unavailable');}
 }
 function house(data){return data&&data.house_key===MARKET.house_key&&data.house_id===MARKET.house_id&&data.region===MARKET.region&&data.house_type===MARKET.house_type&&data.name===MARKET.house_name;}
@@ -31,14 +35,14 @@ async function verified(env,now,budget){
  try{const rows=await upstream(env,'/v1/houses',budget);if(!Array.isArray(rows)||!rows.some(house))throw Error('market_mismatch');await put(env,'house:'+MARKET.house_key,{verified:true},now);}
  catch(e){await put(env,'house:'+MARKET.house_key,{},now,true);throw e;}
 }
-function item(raw){return raw&&validId(raw.item_id)&&typeof raw.name==='string'&&raw.name.length>0&&raw.name.length<=200?{id:raw.item_id,name:raw.name}:null;}
+function item(raw){return raw&&validId(raw.item_id)&&typeof raw.name==='string'&&raw.name.length>0&&raw.name.length<=200?{id:raw.item_id,name:raw.name,has_icon:raw.has_icon===true}:null;}
 async function remember(env,items,now){if(items.length)await env.DB.batch(items.map(m=>env.DB.prepare('INSERT INTO auction_cache VALUES (?,?,?,0) ON CONFLICT(key) DO UPDATE SET value=excluded.value,checked_at=excluded.checked_at,failed=0').bind('item:'+m.id,JSON.stringify(m),now.toISOString())));}
 async function metadata(env,id,now,budget){const old=await cached(env,'item:'+id);if(old)return old.data;const data=item(await upstream(env,'/v1/items/'+id,budget));if(!data||data.id!==id)fail(404,'Oggetto non trovato.');await remember(env,[data],now);return data;}
 async function search(env,q,now,budget){
  const cacheKey='search:'+q.toLowerCase(),old=await cached(env,cacheKey);
- if(fresh(old,now)&&!old.failed)return {items:old.data,unavailable:false};
+ if(fresh(old,now))return {items:old.data,unavailable:old.failed===1};
  try{await verified(env,now,budget);const data=await upstream(env,'/v1/items/search?q='+encodeURIComponent(q),budget);if(!Array.isArray(data))throw Error('search_shape');const items=data.map(item).filter(Boolean).filter(m=>!/^\d+$/.test(q)||m.id===Number(q)).slice(0,10);await remember(env,items,now);await put(env,cacheKey,items,now);return {items,unavailable:false};}
- catch(_){return {items:old?.data||[],unavailable:true};}
+ catch(_){await put(env,cacheKey,old?.data||[],now,true);return {items:old?.data||[],unavailable:true};}
 }
 function quote(row){
  const m=item(row?.item),c=row?.current;if(!m||!c||!stamp(c.ts))return null;
@@ -74,7 +78,18 @@ async function prices(env,items,now,budget){
   }catch(_){for(const m of needed){const previous=old.get(m.id);save(m.id,previous?.data||{...m,copper:null,quantity:null,observed_at:null,kind:'unknown'},true);}}
  }
  if(writes.length){await env.DB.batch(writes);const rows=(await env.DB.prepare('SELECT * FROM auction_cache WHERE key IN ('+items.map(()=>'?').join(',')+')').bind(...items.map(m=>key(m.id))).all()).results;for(const row of rows)old.set(Number(row.key.split(':').at(-1)),{...row,data:JSON.parse(row.value)});}
- const result=[];for(const m of items){const row=old.get(m.id),value=row?.data||{...m,copper:null,quantity:null,observed_at:null,kind:'unknown'};result.push({...value,stale:!!row?.failed||!!value.source_older||!value.observed_at||now.getTime()-Date.parse(value.observed_at)>90*60000,lookup_failed:row?.failed===1,checked_at:row?.checked_at||null});}return result;
+ const result=[];for(const m of items){const row=old.get(m.id),value=row?.data||{...m,copper:null,quantity:null,observed_at:null,kind:'unknown'};result.push({...value,has_icon:value.has_icon??m.has_icon??null,from_cache:!needed.some(n=>n.id===m.id),stale:!!row?.failed||!!value.source_older||!value.observed_at||now.getTime()-Date.parse(value.observed_at)>90*60000,lookup_failed:row?.failed===1,checked_at:row?.checked_at||null});}return result;
+}
+async function icon(env,id,now,budget){
+ const cacheKey='icon:'+id;let row=await cached(env,cacheKey);
+ if(!row||now.getTime()-Date.parse(row.checked_at)>(row.failed===1?60000:7*86400000)){
+  const response=await upstream(env,'/v1/items/'+id+'/icon',budget,true),type=(response.headers.get('Content-Type')||'').split(';')[0];
+  if(!['image/jpeg','image/png','image/webp'].includes(type))fail(502,'Icona non disponibile.');
+  const bytes=new Uint8Array(await response.arrayBuffer());if(bytes.length>65536)fail(502,'Icona non disponibile.');
+  const data={type,body:btoa(String.fromCharCode(...bytes))};await put(env,cacheKey,data,now);row={data};
+ }
+ if(row.data.unavailable)return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
+ return new Response(Uint8Array.from(atob(row.data.body),c=>c.charCodeAt(0)),{headers:{'Content-Type':row.data.type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 }
 async function route(request,env,now=new Date()){
  const url=new URL(request.url);if(!url.pathname.startsWith('/auction/'))return null;
@@ -82,6 +97,8 @@ async function route(request,env,now=new Date()){
  const actor=await Accounts.authorize(request,env,now);await Accounts.refreshOwnership(env,actor,now);
  if(!(await Accounts.owned(env,actor,now)).length)fail(403,'Asta richiede un personaggio verificato del roster della gilda.');
  const budget={deadline:Date.now()+30000};
+ const iconMatch=url.pathname.match(/^\/auction\/icon\/(\d+)$/);
+ if(iconMatch&&request.method==='GET'){const id=Number(iconMatch[1]);if(!validId(id))fail(400,'ID oggetto non valido.');try{return await icon(env,id,now,budget);}catch(_){await put(env,'icon:'+id,{unavailable:true},now,true);return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});}}
  const favorites=async()=>(await env.DB.prepare('SELECT item_id FROM auction_favorites WHERE account_id=? ORDER BY created_at,item_id').bind(actor.account_id).all()).results.map(r=>r.item_id);
  if(url.pathname==='/auction/favorites'&&request.method==='POST'){
   let body;try{const raw=await request.text();if(raw.length>1024)throw Error();body=JSON.parse(raw);}catch(_){fail(400,'Richiesta non valida.');}
