@@ -1,6 +1,12 @@
 name: Verifica API dungeon
 on:
   workflow_dispatch:
+    inputs:
+      dataset:
+        description: Dati da verificare
+        type: choice
+        options: [dungeons, character-fields]
+        default: dungeons
 permissions:
   contents: read
 jobs:
@@ -16,6 +22,7 @@ jobs:
         env:
           BLIZZARD_CLIENT_ID: ${{ secrets.BLIZZARD_CLIENT_ID }}
           BLIZZARD_CLIENT_SECRET: ${{ secrets.BLIZZARD_CLIENT_SECRET }}
+          PROBE_DATASET: ${{ inputs.dataset || 'dungeons' }}
         run: python scripts/probe_dungeons.py
       - uses: actions/upload-artifact@v4
         with:

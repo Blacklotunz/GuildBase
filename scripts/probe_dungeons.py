@@ -17,6 +17,20 @@ def main():
     except Exception:
         raise SystemExit('Authentication failed; no credentials logged')
     observations = []
+    if os.environ.get('PROBE_DATASET') == 'character-fields':
+        for slug in ('muriz-zone', 'wazza-gana'):
+            for suffix in ('', '/equipment'):
+                endpoint = f'/profile/wow/character/{slug}{suffix}'
+                response = client.get(endpoint, config['namespace'], 'en_US')
+                data = response.data or {}
+                fields = {k: v for k, v in data.items() if any(part in k.lower() for part in ('race', 'gender', 'spec', 'talent', 'experience', 'xp')) or k == 'level'}
+                if suffix:
+                    fields['equipped_items'] = (data.get('equipped_items') or [])[:2]
+                observations.append({'slug': slug, 'endpoint': endpoint, 'http_status': response.status,
+                                     'keys': list(data), 'fields': fields})
+        write_json(Path('state/dungeon-probe.json'), {'observations': observations})
+        print('Character field probe complete; only selected public game fields are retained for one day.')
+        return
     routes = [(None, '/data/wow/journal-instance/index', 'static-forever-eu')]
     for achievement in (62031, 62032, 62033):
         routes.append((None, f'/data/wow/achievement/{achievement}', 'static-forever-eu'))
