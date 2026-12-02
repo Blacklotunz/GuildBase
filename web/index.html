@@ -65,8 +65,20 @@
         <p id="mapping-status" class="muted" hidden></p><div id="player-groups"></div>
       </section>
       <section id="view-professions" class="view" aria-labelledby="professions-title" hidden>
-        <div class="page-heading"><p class="eyebrow">IL SAPER FARE DEL MAGAZZINO</p><h1 id="professions-title">Professioni</h1><p>I primi tre punteggi per ogni professione. Tocca un ritratto per leggere il nome.</p></div>
-        <p id="profession-coverage" class="muted"></p><div id="profession-list" class="profession-rows"></div>
+        <div class="page-heading"><p class="eyebrow">IL SAPER FARE DEL MAGAZZINO</p><h1 id="professions-title">Professioni</h1><p>Consulta i punteggi e le ricette conosciute dai personaggi.</p></div>
+        <nav class="profession-subnav" aria-label="Pagine delle professioni">
+          <a href="#professions" data-profession-page="rankings">Punteggi</a>
+          <a href="#professions/craftables" data-profession-page="craftables">Oggetti craftabili</a>
+        </nav>
+        <div id="profession-rankings-page">
+          <p id="profession-coverage" class="muted"></p><div id="profession-list" class="profession-rows"></div>
+        </div>
+        <section id="craftables-page" class="craftable-section" aria-labelledby="craftables-title" hidden>
+          <h2 id="craftables-title">Oggetti craftabili</h2>
+          <label class="search-label" for="craftable-search">Cerca un oggetto craftabile<input id="craftable-search" type="search" autocomplete="off" placeholder="Nome o parte del nome"></label>
+          <p id="craftable-search-status" class="muted" role="status" aria-live="polite"></p>
+          <div id="craftable-results"></div>
+        </section>
       </section>
       <section id="view-dungeons" class="view" aria-labelledby="dungeons-title" hidden>
         <div class="page-heading"><p class="eyebrow">ESPLORA FOREVER</p><h1 id="dungeons-title">Istanzie</h1></div>
