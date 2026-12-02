@@ -1,6 +1,30 @@
 # Isolated two-phone Telegram acceptance
 
-## Completed basic live acceptance — 2 December 2026
+## Current state after 2 December 2026
+
+The personal **guildbase-telegram-test** Worker and separate **guildbase-telegram-test** D1 database already exist.
+All six migrations have been applied, test-only credentials have been uploaded, and basic live acceptance is complete.
+See the [live acceptance record](#live-acceptance-record) for evidence and its limits.
+**Test announcements are disabled (`TELEGRAM_ENABLED=false`)**; the app and isolated records remain available for audit.
+Do not recreate the database, reapply initial provisioning or replace existing credentials merely to review this setup.
+Production `backend/wrangler.toml`, Worker `guildbase-api` and D1 `guildbase` remain untouched.
+
+Test app: **https://guildbase-telegram-test.personal-migration.workers.dev/app/**
+
+The ignored `backend/wrangler.telegram-test.json` contains the allocated test database UUID and selects:
+
+- Worker and D1 **guildbase-telegram-test**, binding **DB**.
+- `GUILDBASE_ENV=test`, `TELEGRAM_CHAT_TYPE=channel`, `TELEGRAM_ENABLED=false`.
+- `APP_URL=https://guildbase-telegram-test.personal-migration.workers.dev/app/`.
+
+The tracked `.example.json` deliberately retains an unallocated zero UUID; it describes first-time preparation, not
+current remote state. Bot token and numeric destination ID belong exclusively in Worker secrets, never either config.
+Public roster/catalog JSON may be read from Pages. Accounts, ownership proofs, preferences, proposals, bookings,
+completion changes, favorites and notification state use the separate test D1. No production dump or session copy is used.
+
+## Live acceptance record
+
+2 December 2026:
 
 Both test-only credential sets were uploaded through hidden local prompts. Actual Battle.net login and session reload
 were verified on the test origin, including three verified owned guild characters for the first tester. Two independent
@@ -16,126 +40,87 @@ After the owner confirmed completion, **test Telegram announcements were disable
 retained for audit; production configuration/resources remain unchanged. No further test reservation or data cleanup was
 performed. Provider-failure/permission-removal scenarios remain covered by isolated fixtures, not this basic live run.
 
-## Approved isolated deployment — 2 December 2026
+## Current read-only permission revalidation
 
-The owner approved creating/deploying only the personal **guildbase-telegram-test** Worker and separate D1 database.
-All six migrations were applied to that new test database; verification found zero accounts, proposals, bookings and
-notifications. The test Worker was deployed with `TELEGRAM_ENABLED=false` and channel mode. Its app is:
-
-**https://guildbase-telegram-test.personal-migration.workers.dev/app/**
-
-Live smoke verification found the app serving its own API origin, all 17 read-only roster members, no groups, no JavaScript
-errors and no requests to the production API. Test-only credential upload and interactive Battle.net acceptance are separate
-steps; use the hidden-prompt helpers with the explicit test selector below. Announcements remain disabled until a later
-explicitly approved two-phone test. No production config/resource or real booking was changed by this deployment.
-
-The actual allocated database UUID is stored only in the ignored local test config; the tracked example retains its
-unallocated placeholder. The following sections preserve the initial preparation and explain the selection guards.
-
-## Initial local preparation
-
-Production `backend/wrangler.toml`, Worker `guildbase-api`, and D1 `guildbase` are untouched. The earlier
-`state/acceptance/wrangler.json` is absent, and the personal D1 inventory contains only the production database.
-No reusable isolated booking database was found during initial preparation. The approved test resources above were
-subsequently created separately; no existing production database was copied.
-
-## Prepared target
-
-The ignored `backend/wrangler.telegram-test.json` selects:
-
-- Proposed personal Worker **guildbase-telegram-test**.
-- Proposed separate D1 database **guildbase-telegram-test**, binding **DB**.
-- Proposed app **https://guildbase-telegram-test.personal-migration.workers.dev/app/**.
-- `GUILDBASE_ENV=test`, `TELEGRAM_CHAT_TYPE=channel`, `TELEGRAM_ENABLED=false`.
-- An unallocated zero database UUID, so secret uploads, remote migrations and deployment fail closed until provisioned.
-
-The matching tracked `.example.json` has no credentials; the local copy includes the personal account selection and is
-ignored. Never add the bot token or numeric destination ID to either file. They belong only in Worker secrets after approval.
-Public Blizzard roster/catalog JSON may be read from Pages, but all account identities, ownership proofs, preferences,
-proposals, bookings, completion changes, auction favorites and notification state use the separate test DB. No production
-D1 dump or participant/session copy is used. Local schema preparation created an empty database with zero proposals,
-bookings and notifications under ignored `artifacts/telegram-test/d1`.
-
-## Exact next command — safe before remote approval
-
-In your own interactive PowerShell window:
+Optional, from your own interactive PowerShell window; no provisioning is needed for the existing environment:
 
 ```powershell
-python "C:\Users\MatteoB\Projects\GuildBase\scripts\telegram_admin.py" --config "C:\Users\MatteoB\Projects\GuildBase\backend\wrangler.telegram-test.json" configure --validate-only
+Set-Location C:\Users\MatteoB\Projects\GuildBase
+python scripts/wrangler_target.py --config backend/wrangler.telegram-test.json show
+python scripts/telegram_admin.py --config backend/wrangler.telegram-test.json configure --validate-only
 ```
 
-Enter the bot token and channel ID at the **hidden** prompts; enter `channel` at the type prompt. This makes only the
-read-only Telegram identity/destination/administrator/posting checks. It does not upload secrets, enable Telegram, deploy,
-migrate remotely, create resources or send a message. Expected success includes:
+Enter the bot token and channel ID at hidden prompts and `channel` at the type prompt. This performs only Telegram
+identity/destination/administrator/posting checks. It does not invoke Wrangler, upload secrets, enable announcements,
+deploy, migrate, create resources or send a message. Expected success includes:
 
 ```text
 Selected Worker: guildbase-telegram-test; D1: guildbase-telegram-test
 Telegram permissions validated. No credentials uploaded, no resources created, no message sent. Selected Telegram mode remains false.
 ```
 
-No bot token or channel ID is printed. Do not pipe input through a command line or redirect an interactive secret prompt.
-Removing `--validate-only` currently stops before prompting because the remote test database has not been allocated.
+Never put secret input in command arguments or redirect it to files.
 
-## One selector for every operation
+## First-time setup on a fresh checkout only
 
-The helpers reject missing/invalid explicitly selected files instead of falling back. Non-default profiles must declare
-test mode and have different Worker/database names and IDs from production, the same personal account selection, and a
-matching test `APP_URL`. Existing simple production TOML and test JSON profiles need no new dependency. Named Wrangler
-environments are not used; each target has its own complete configuration.
+These are bootstrap instructions, not outstanding work for the existing test environment.
+Restore the ignored test config securely if available. Otherwise prepare it from
+`backend/wrangler.telegram-test.example.json`, selecting the personal account and distinct test Worker/database names.
+Do not overwrite an existing allocated test config. A zero UUID permits local preparation, but no remote operation.
+Resource creation requires owner approval; after approved creation, store only the returned test UUID in the ignored
+config. Never reuse the production UUID with a different database name.
+
+Remote test operations require a valid trusted production reference in the default `backend/wrangler.toml`, including
+its account and actual nonzero D1 UUID. If that reference is missing or invalid, helpers refuse before invoking Wrangler.
+Restore it from the owner's trusted local configuration; do not guess an identity or bypass the guard. The selected
+config is re-read and canonical database UUIDs compared before remote execution. Missing/malformed explicit test paths
+never fall back to production. Local preparation and read-only Telegram `--validate-only` remain available without the
+production reference. Each target uses a complete standalone config; named Wrangler environments are not used.
+
+Local migrations use separate ignored storage and do not provision remote resources:
 
 ```powershell
-Set-Location C:\Users\MatteoB\Projects\GuildBase
-python scripts/wrangler_target.py --config backend/wrangler.telegram-test.json show
-# Local migrations only; separate persisted local booking data:
 python scripts/wrangler_target.py --config backend/wrangler.telegram-test.json migrate
 ```
 
-After **separate owner approval and provisioning**, these commands all use that same config and its `DB` binding:
+## Future approved remote changes
+
+The following are reference commands for separately authorized changes, not steps still required after acceptance:
 
 ```powershell
 python scripts/wrangler_target.py --config backend/wrangler.telegram-test.json migrate --remote
 python scripts/wrangler_target.py --config backend/wrangler.telegram-test.json deploy
 python scripts/configure_battlenet.py --config backend/wrangler.telegram-test.json
 python scripts/telegram_admin.py --config backend/wrangler.telegram-test.json configure
-python scripts/telegram_admin.py --config backend/wrangler.telegram-test.json status
 ```
 
-Do not run the remote commands before approval. Plain `telegram_admin.py` or `configure_battlenet.py` still defaults to the
-legacy production config for backward compatibility: **always include the test selector for this acceptance run**.
-After allocation, the test Worker must exist before secret upload: the helper checks it with `secret list` and refuses
-failure rather than implicitly creating a Worker. Direct migration/deployment commands must also always include the same
-`--config` and `DB` binding; the wrappers make that selection explicit and refuse unallocated remote targets.
+All use the same explicit config and DB binding. The credential helpers require the selected Worker to exist before
+uploading secrets. Plain `telegram_admin.py` or `configure_battlenet.py` still defaults to production for compatibility:
+**always include the test selector**. Do not use direct Wrangler commands to bypass target validation.
+Keep announcements disabled during setup. Enabling delivery, sending live test messages or changing test bookings
+requires explicit approval. Production resources are outside this isolated procedure.
 
-## Phone login and links
+## Phone login and proposal links
 
-The Worker serves `/app/service.json` with its **own origin**, rather than inheriting the production API URL in shared
-static assets. Test announcements require explicit `APP_URL` and cannot fall back to the production app. A URL button
-opens `.../app/#calendar?proposal=ID`; opening does not book. Existing single-use OAuth state restores that same proposal
-on the test origin. This path is verified with isolated HTTPS/browser OAuth and Telegram fixtures; real two-phone login
-cannot be claimed before the remote test app exists and credentials are configured.
-
-For a separate test Blizzard OAuth client, register exactly:
+The app serves `/app/service.json` with its own API origin. Test announcements require explicit test `APP_URL` and cannot
+fall back to production. Buttons open `/app/#calendar?proposal=ID` without booking. Single-use OAuth state restores that
+same proposal on the test origin. Actual login persistence was verified, and the owner confirmed the two-phone journey;
+see the acceptance record above. Register this exact callback on the separate test Blizzard client:
 
 ```text
 https://guildbase-telegram-test.personal-migration.workers.dev/auth/battlenet/callback
 ```
 
-Keep the production client/callback unchanged. Upload the test client through the selected-target Battle.net helper's
-hidden prompts after approval. It creates a separate server token-encryption key for the test Worker as needed. Sessions
-are host-only and test accounts/preferences are stored separately. No production Blizzard or Telegram credentials are copied.
+That test client and its credentials are already configured. Keep the production client/callback unchanged. Any future
+credential replacement uses hidden prompts with the test selector. Sessions are host-only; no production credentials
+are copied. The helper supplies a separate server token-encryption key as needed.
 
-## Proposed remote resources and approval boundary
+## Resources, cost and approval boundary
 
-Two physical phones need a reachable HTTPS app; localhost alone is not sufficient. Proposed resources in the existing
-personal account are **one Worker `guildbase-telegram-test`** and **one D1 database `guildbase-telegram-test`**. No additional
-Pages site, paid queue, tunnel service or other infrastructure is proposed. Expected incremental cost is **$0 within the
-account's shared Workers Free/D1 allowances**. The account currently has one D1 database; the owner must still confirm
-Workers Free billing and remaining shared quotas before approval. See
+The approved setup uses one personal Worker and one distinct D1 database, both **guildbase-telegram-test**. No additional
+Pages site, paid queue, tunnel service or other infrastructure is required. Usage shares the account's Workers Free/D1
+allowances; the owner must continue to verify Free billing and remaining quotas. See
 [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) and
-[D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/). Paid broadcasting remains explicitly disabled.
-
-Owner approval is needed before creating that remote D1, inserting its returned UUID into only the ignored test config,
-applying its migrations, deploying the test Worker, and uploading its test-only secrets. Registering the separate Blizzard
-test client/callback is also an owner step. Keep Telegram disabled during those operations. A later explicit approval is
-needed to enable announcements for the private test channel, send live test messages and write isolated test bookings.
-None of those remote changes or live writes are part of the current preparation. Production resources/config remain untouched.
+[D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/). Paid broadcasting remains disabled.
+The existing resources are retained for audit, not awaiting provisioning. Further remote changes require their own
+authorization; test acceptance does not authorize enabling production Telegram or changing production reservations.

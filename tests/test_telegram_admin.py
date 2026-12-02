@@ -170,7 +170,7 @@ class TelegramRecoveryTests(unittest.TestCase):
         output = io.StringIO()
         with patch.object(admin.getpass, 'getpass', side_effect=['123456:' + 'x' * 30, entered_id]), patch('builtins.input', return_value=kind), \
              patch.object(admin, 'telegram', side_effect=lambda token, method, body: {'getMe': bot, 'getChat': chat, 'getChatMember': member}[method]), \
-             patch.object(admin, 'wrangler') as upload, patch.object(admin, 'target', return_value={'path': admin.CONFIG, 'data': {'name': 'fixture-worker', 'vars': {'TELEGRAM_CHAT_TYPE': kind, 'TELEGRAM_ENABLED': 'false'}}, 'db': {'database_name': 'fixture-db', 'database_id': '11111111-1111-4111-8111-111111111111'}}), redirect_stdout(output):
+             patch.object(admin, 'wrangler') as upload, patch.object(admin, 'target', return_value={'path': admin.CONFIG, 'isolated': False, 'data': {'name': 'fixture-worker', 'vars': {'TELEGRAM_CHAT_TYPE': kind, 'TELEGRAM_ENABLED': 'false'}}, 'db': {'database_name': 'fixture-db', 'database_id': '11111111-1111-4111-8111-111111111111'}}), redirect_stdout(output):
             try:
                 admin.configure()
             except SystemExit:

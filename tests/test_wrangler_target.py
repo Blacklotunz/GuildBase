@@ -60,8 +60,9 @@ class TargetTests(unittest.TestCase):
             targets.provisioned(selected)
 
     def test_every_wranger_operation_receives_exact_selected_config(self):
+        self.config['d1_databases'][0]['database_id'] = '11111111-1111-4111-8111-111111111111'
+        self.path.write_text(json.dumps(self.config))
         selected = targets.target(self.path)
-        selected['db']['database_id'] = '11111111-1111-4111-8111-111111111111'
         for command in (['secret', 'bulk'], ['d1', 'migrations', 'apply', 'DB', '--local'], ['deploy']):
             with patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, stdout='ok')) as run:
                 self.assertEqual(targets.run(selected, command), 'ok')
@@ -78,6 +79,7 @@ class TargetTests(unittest.TestCase):
 
     def test_telegram_validate_only_does_not_upload_or_provision_anything(self):
         from scripts import telegram_admin as admin
+        self.production.unlink()
         api = {'getMe': {'id': 123456, 'is_bot': True}, 'getChat': {'id': -100123, 'type': 'channel'},
                'getChatMember': {'status': 'administrator', 'can_post_messages': True, 'can_edit_messages': False,
                                   'user': {'id': 123456, 'is_bot': True}}}
@@ -90,6 +92,57 @@ class TargetTests(unittest.TestCase):
         self.assertIn('No credentials uploaded', output.getvalue())
         self.assertNotIn('-100123', output.getvalue())
         self.assertNotIn('123456:', output.getvalue())
+
+    def test_missing_production_reference_blocks_remote_even_with_renamed_production_uuid(self):
+        self.config['d1_databases'][0]['database_id'] = '22222222-2222-4222-8222-222222222222'
+        self.path.write_text(json.dumps(self.config))
+        self.production.unlink()
+        selected = targets.target(self.path)
+        for command in (['d1', 'migrations', 'apply', 'DB', '--remote'], ['deploy'], ['secret', 'bulk']):
+            with self.subTest(command=command), patch.object(subprocess, 'run') as remote:
+                with self.assertRaisesRegex(SystemExit, 'Production D1 identity cannot be established'):
+                    targets.run(selected, command)
+                remote.assert_not_called()
+        for action in (['migrate', '--remote'], ['deploy']):
+            with patch.object(sys, 'argv', ['wrangler_target.py', '--config', str(self.path)] + action), \
+                 patch.object(subprocess, 'run') as remote, redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(SystemExit, 'Production D1 identity cannot be established'):
+                    targets.main()
+                remote.assert_not_called()
+
+    def test_remote_execution_rechecks_production_reference(self):
+        self.config['d1_databases'][0]['database_id'] = '11111111-1111-4111-8111-111111111111'
+        self.path.write_text(json.dumps(self.config))
+        selected = targets.target(self.path)
+        original = self.production.read_text()
+        for content in (None, '{broken', '{}', original.replace('22222222-2222-4222-8222-222222222222', targets.ZERO)):
+            if content is None:
+                self.production.unlink()
+            else:
+                self.production.write_text(content)
+            with self.subTest(content=content), patch.object(subprocess, 'run') as remote:
+                with self.assertRaisesRegex(SystemExit, 'Production D1 identity cannot be established'):
+                    targets.run(selected, ['deploy'])
+                remote.assert_not_called()
+
+    def test_remote_execution_rechecks_actual_selected_file_uuid(self):
+        self.config['d1_databases'][0]['database_id'] = '11111111-1111-4111-8111-111111111111'
+        self.path.write_text(json.dumps(self.config))
+        selected = targets.target(self.path)
+        # Alternate UUID spelling also denotes the same actual database.
+        self.config['d1_databases'][0]['database_id'] = '22222222222242228222222222222222'
+        self.path.write_text(json.dumps(self.config))
+        with patch.object(subprocess, 'run') as remote:
+            with self.assertRaisesRegex(SystemExit, 'matches production'):
+                targets.run(selected, ['d1', 'migrations', 'apply', 'DB', '--remote'])
+            remote.assert_not_called()
+
+    def test_local_preparation_without_production_reference(self):
+        self.production.unlink()
+        selected = targets.target(self.path)
+        with patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, stdout='ok')) as local:
+            self.assertEqual(targets.run(selected, ['d1', 'migrations', 'apply', 'DB', '--local']), 'ok')
+            self.assertNotIn('--remote', local.call_args.args[0])
 
     def test_battlenet_secret_setup_uses_the_same_explicit_test_config(self):
         self.config['d1_databases'][0]['database_id'] = '11111111-1111-4111-8111-111111111111'
