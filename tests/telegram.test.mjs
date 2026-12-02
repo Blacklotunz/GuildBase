@@ -5,12 +5,12 @@ import {handle,cleanup} from '../backend/worker.mjs';
 import {localDB} from '../backend/local-db.mjs';
 import {agendaSlots} from '../backend/calendar.mjs';
 const NOW=new Date('2026-12-01T10:00:00Z');
-async function setup(){
+async function setup(kind='supergroup'){
  let now=NOW,dbNow=NOW.getTime();
- const env={DB:localDB(':memory:',{clock:()=>dbNow}),LEGACY_AUTH_ENABLED:'true',ORGANIZER_KEY:'isolated-fixture-key-000000000000000000',TELEGRAM_ENABLED:'true',TELEGRAM_BOT_TOKEN:'123456:'+ 'x'.repeat(30),TELEGRAM_CHAT_ID:'-100123456',TELEGRAM_CHAT_TYPE:'supergroup',TEST_ROSTER:{members:Array.from({length:7},(_,i)=>({id:String(i),name:'Character '+i}))},TEST_CATALOG:{dungeons:[{id:'a',name:'Hall of Thanes',party_size:5},{id:'b',name:'The Deadmines',party_size:5}]}};
+ const env={DB:localDB(':memory:',{clock:()=>dbNow}),LEGACY_AUTH_ENABLED:'true',ORGANIZER_KEY:'isolated-fixture-key-000000000000000000',TELEGRAM_ENABLED:'true',TELEGRAM_BOT_TOKEN:'123456:'+ 'x'.repeat(30),TELEGRAM_CHAT_ID:'-100123456',TELEGRAM_CHAT_TYPE:kind,TEST_ROSTER:{members:Array.from({length:7},(_,i)=>({id:String(i),name:'Character '+i}))},TEST_CATALOG:{dungeons:[{id:'a',name:'Hall of Thanes',party_size:5},{id:'b',name:'The Deadmines',party_size:5}]}};
  const calls=[],messages=new Map();let fail=null,onSend=null,nextId=1;
  env.TEST_TELEGRAM_FETCH=async(url,request)=>{const method=url.split('/').pop(),body=JSON.parse(request.body);calls.push({method,body});if(fail){const f=await fail(method,body);if(f)return f;}
-  let result;if(method==='getMe')result={id:123456};else if(method==='getChat')result={id:Number(env.TELEGRAM_CHAT_ID),type:'supergroup',permissions:{can_send_messages:true}};else if(method==='getChatMember')result={status:'member'};else {if(onSend)await onSend();const id=body.message_id||nextId++;messages.set(id,body);result={message_id:id,chat:{id:Number(env.TELEGRAM_CHAT_ID)}};}return Response.json({ok:true,result});};
+  let result;if(method==='getMe')result={id:123456,is_bot:true};else if(method==='getChat')result={id:Number(env.TELEGRAM_CHAT_ID),type:kind,permissions:{can_send_messages:true}};else if(method==='getChatMember')result={status:kind==='channel'?'administrator':'member',can_post_messages:true,can_edit_messages:false,user:{id:123456,is_bot:true}};else {if(onSend)await onSend();const id=body.message_id||nextId++;messages.set(id,body);result={message_id:id,chat:{id:Number(env.TELEGRAM_CHAT_ID)}};}return Response.json({ok:true,result});};
  async function call(path,credential,body){const r=await handle(new Request('https://api.local'+path,{method:body?'POST':'GET',headers:{...(credential?{Authorization:'Bearer '+credential}:{}),'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),env,now);return {status:r.status,data:await r.json()};}
  const users=[];for(let i=0;i<7;i++)users.push((await call('/admin/participants',env.ORGANIZER_KEY,{nickname:'Fixture '+i,character_ids:[String(i)]})).data);
  const slot=agendaSlots(NOW)[0].slot,cmd=body=>({request_id:crypto.randomUUID(),slot,...body});
@@ -60,7 +60,21 @@ test('explicit queue resume validates the actual destination even without pendin
  const s=await setup();try{await s.env.DB.prepare("UPDATE telegram_control SET paused=2,config_hash='stale-validation'").run();assert.equal((await s.drain()).state,'queue_resumed');assert.equal((await snapshot(s)).control.paused,0);assert.deepEqual(s.calls.map(c=>c.method),['getMe','getChat','getChatMember']);assert.equal(s.messages.size,0);
  }finally{s.close();}
 });
-test('queue resume fails closed on permissions, destination mismatch and unsupported channel',async()=>{
+test('configured channels require the exact destination, bot identity, administrator and posting permission',async()=>{
+ for(const variant of ['member','no_post','wrong_bot','not_bot','wrong_id','wrong_type']){const s=await setup('channel');try{await s.propose();s.setFail(method=>method==='getMe'&&variant==='not_bot'?Response.json({ok:true,result:{id:123456,is_bot:false}}):method==='getChat'&&['wrong_id','wrong_type'].includes(variant)?Response.json({ok:true,result:{id:variant==='wrong_id'?-999:-100123456,type:variant==='wrong_type'?'supergroup':'channel'}}):method==='getChatMember'?Response.json({ok:true,result:{status:variant==='member'?'member':'administrator',can_post_messages:variant!=='no_post',can_edit_messages:true,user:{id:variant==='wrong_bot'?999:123456,is_bot:true}}}):null);assert.equal((await s.drain()).state,'blocked',variant);assert.equal((await snapshot(s)).control.paused,1);assert.equal(s.messages.size,0);
+ }finally{s.close();}}
+});
+test('channel permission loss and restoration edit the original post after fresh validation',async()=>{
+ const s=await setup('channel');try{await s.propose();await s.drain();assert.equal(s.calls.find(c=>c.method==='getChatMember').body.user_id,123456);await s.reserve(1,'healer');s.setFail(method=>method==='editMessageText'?Response.json({ok:false,error_code:403},{status:403}):null);assert.equal((await s.drain()).state,'blocked');assert.equal((await snapshot(s)).control.paused,1);
+  await s.env.DB.prepare("UPDATE telegram_outbox SET state='pending',attempts=0").run();await s.env.DB.prepare('UPDATE telegram_control SET paused=2,config_hash=NULL').run();s.setFail(method=>method==='getChatMember'?Response.json({ok:true,result:{status:'administrator',can_post_messages:false,user:{id:123456,is_bot:true}}}):null);s.advance((await s.job()).next_at-s.clock()+1);assert.equal((await s.drain(0)).state,'blocked');assert.equal((await snapshot(s)).control.paused,1);
+  await s.env.DB.prepare("UPDATE telegram_outbox SET state='pending'").run();await s.env.DB.prepare('UPDATE telegram_control SET paused=2,config_hash=NULL').run();s.setFail(null);s.advance((await s.job()).next_at-s.clock()+1);assert.equal((await s.drain(0)).state,'delivered');assert.equal((await s.job()).message_id,1);assert.equal(s.messages.size,1);assert.equal(s.calls.filter(c=>c.method==='sendMessage').length,1);assert.match([...s.messages.values()][0].text,/Healer/);
+ }finally{s.close();}
+});
+test('switching a channel destination cannot silently move an existing message binding',async()=>{
+ const s=await setup('channel');try{await s.propose();await s.drain();await s.reserve(1,'healer');s.env.TELEGRAM_CHAT_ID='-100999999';assert.equal((await s.drain()).state,'blocked');const row=await s.job();assert.equal(row.chat_id,'-100123456');assert.equal(row.message_id,1);assert.match(row.last_error,/destination_changed/);assert.equal(s.calls.filter(c=>c.method==='sendMessage').length,1);assert.equal(s.calls.filter(c=>c.method==='editMessageText').length,0);
+ }finally{s.close();}
+});
+test('queue resume fails closed on permissions, destination mismatch and an unconfigured channel',async()=>{
  for(const variant of ['denied','wrong_chat','channel','restricted_left']){const s=await setup();try{await s.env.DB.prepare('UPDATE telegram_control SET paused=2').run();s.setFail(method=>variant==='restricted_left'&&method==='getChatMember'?Response.json({ok:true,result:{status:'restricted',can_send_messages:true,is_member:false}}):variant==='denied'&&method==='getChatMember'?Response.json({ok:false,error_code:403},{status:403}):method==='getChat'&&['wrong_chat','channel'].includes(variant)?Response.json({ok:true,result:{id:variant==='wrong_chat'?-999:-100123456,type:variant==='channel'?'channel':'supergroup'}}):null);assert.equal((await s.drain()).state,'blocked');assert.equal((await snapshot(s)).control.paused,1);const calls=s.calls.length;await s.drain(500);assert.equal(s.calls.length,calls);assert.equal(s.messages.size,0);
  }finally{s.close();}}
 });
@@ -149,7 +163,7 @@ test('expired holder cannot release its lease or apply final pacing after a succ
  }finally{s.close();}
 });
 test('one committed proposal, actual seats, idempotent submissions and quiet same-message updates',async()=>{
- const s=await setup();try{
+ for(const kind of ['group','supergroup','channel']){const s=await setup(kind);try{
   const body=s.cmd({dungeon_id:'a'});assert.equal((await s.call('/propose',s.users[0].credential,body)).status,200);await s.call('/propose',s.users[0].credential,body);assert.equal((await s.job()).version,1);
   await Promise.all([s.drain(),s.drain()]);assert.equal(s.messages.size,1);let msg=[...s.messages.values()][0];assert.match(msg.text,/Nessun posto prenotato/);assert.match(msg.text,/5 posti liberi.*1 Tank.*1 Healer.*3 DPS/);assert.match(msg.reply_markup.inline_keyboard[0][0].url,/#calendar\?proposal=[a-f0-9-]+$/);
   assert.equal((await s.reserve(0,'tank')).status,200);assert.equal((await s.reserve(1,'healer')).status,200);await s.drain();msg=[...s.messages.values()][0];assert.match(msg.text,/Character 0 si è prenotato come Tank/);assert.match(msg.text,/3 posti liberi.*3 DPS/);assert.equal(s.messages.size,1);assert.equal(s.calls.filter(c=>c.method==='sendMessage').length,1);assert.equal(s.calls.at(-1).method,'editMessageText');
@@ -158,7 +172,7 @@ test('one committed proposal, actual seats, idempotent submissions and quiet sam
   await s.call('/leave',s.users[5].credential,s.cmd({}));await s.drain();assert.match([...s.messages.values()][0].text,/1 posto libero.*1 DPS/);
   await s.call('/change-dungeon',s.users[0].credential,s.cmd({dungeon_id:'b',revision:1}));await s.drain();assert.match([...s.messages.values()][0].text,/The Deadmines/);assert.match([...s.messages.values()][0].text,/Da riconfermare/);await s.reserve(1,'healer',2);await s.drain();assert.doesNotMatch([...s.messages.values()][0].text,/Character 1[^\n]*Da riconfermare/);
   const original=(await s.job()).proposal_id;await s.call('/cancel',s.users[0].credential,s.cmd({revision:2}));await s.drain();assert.match([...s.messages.values()][0].text,/annullata/);await s.propose();assert.notEqual((await s.job()).proposal_id,original);assert.equal((await s.call('/proposals/'+original,s.users[1].credential)).data.status,'cancelled');
- }finally{s.close();}
+ }finally{s.close();}}
 });
 test('failed or concurrent bookings cannot enqueue uncommitted state; newest version wins',async()=>{
  const s=await setup();try{await s.propose({character_id:'0',role:'tank'});await s.drain();const v=(await s.job()).version;assert.equal((await s.reserve(1,'tank')).status,409);assert.equal((await s.job()).version,v);

@@ -1,7 +1,7 @@
 // Durable, disabled-by-default Telegram outbox. Never log upstream URLs/errors.
 const APP='https://guildbase-api.personal-migration.workers.dev/app/';
 const groupPaths=new Set(['/propose','/reserve','/leave','/cancel','/change-dungeon','/admin/correct']);
-function configured(env){return env.TELEGRAM_ENABLED==='true'&&/^\d+:[A-Za-z0-9_-]{20,}$/.test(env.TELEGRAM_BOT_TOKEN||'')&&/^-\d+$/.test(env.TELEGRAM_CHAT_ID||'')&&['group','supergroup'].includes(env.TELEGRAM_CHAT_TYPE);}
+function configured(env){return env.TELEGRAM_ENABLED==='true'&&/^\d+:[A-Za-z0-9_-]{20,}$/.test(env.TELEGRAM_BOT_TOKEN||'')&&/^-\d+$/.test(env.TELEGRAM_CHAT_ID||'')&&['group','supergroup','channel'].includes(env.TELEGRAM_CHAT_TYPE);}
 function enqueue({mutate},env,actor,body,path,now){
  if(!groupPaths.has(path))return;
  if(path==='/propose')mutate('UPDATE proposal_instances SET is_current=0 WHERE slot=? AND is_current=1 AND $ONCE',[body.slot]);
@@ -59,7 +59,13 @@ async function preflight(env,control,token){
  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(env.TELEGRAM_BOT_TOKEN+'|'+env.TELEGRAM_CHAT_ID+'|'+env.TELEGRAM_CHAT_TYPE));const hash=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
  if(control.paused!==2&&control.config_hash===hash)return control.bot_id;
  const bot=await call(env,'getMe',{}),chat=await call(env,'getChat',{chat_id:env.TELEGRAM_CHAT_ID}),member=await call(env,'getChatMember',{chat_id:env.TELEGRAM_CHAT_ID,user_id:bot.id});
- if(String(chat.id)!==env.TELEGRAM_CHAT_ID||chat.type!==env.TELEGRAM_CHAT_TYPE||!['member','administrator','creator','restricted'].includes(member.status)||(member.status==='restricted'&&(!member.is_member||!member.can_send_messages))||(member.status==='member'&&chat.permissions?.can_send_messages===false))throw problem('chat_not_authorized');
+ const identity=Number.isSafeInteger(bot.id)&&bot.id>0&&bot.is_bot===true&&member.user?.id===bot.id&&member.user?.is_bot===true;
+ // can_edit_messages covers other users' channel posts; our own announcements
+ // need administrator status and can_post_messages, not that broader permission.
+ const permitted=env.TELEGRAM_CHAT_TYPE==='channel'
+  ?member.status==='administrator'&&member.can_post_messages===true
+  :['member','administrator','creator','restricted'].includes(member.status)&&!(member.status==='restricted'&&(!member.is_member||!member.can_send_messages))&&!(member.status==='member'&&chat.permissions?.can_send_messages===false);
+ if(!identity||!Number.isSafeInteger(chat.id)||chat.id>=0||String(chat.id)!==env.TELEGRAM_CHAT_ID||chat.type!==env.TELEGRAM_CHAT_TYPE||!permitted)throw problem('chat_not_authorized');
  const saved=await env.DB.prepare(`UPDATE telegram_control SET config_hash=?,bot_id=?,paused=CASE WHEN paused=2 THEN 0 ELSE paused END WHERE id=1 AND ${LEASE}`).bind(hash,bot.id,token).run();
  if(saved.meta.changes!==1)throw problem('lease_lost');return bot.id;
 }

@@ -60,22 +60,22 @@ def discover():
     if not re.fullmatch(r'\d+:[A-Za-z0-9_-]{20,}', token):
         raise SystemExit('Invalid token.')
     chats = {}
-    for update in telegram(token, 'getUpdates', {'timeout': 0, 'limit': 100}):
-        for key in ('message', 'my_chat_member'):
+    for update in telegram(token, 'getUpdates', {'timeout': 0, 'limit': 100, 'allowed_updates': ['message', 'channel_post', 'edited_channel_post', 'my_chat_member']}):
+        for key in ('message', 'channel_post', 'edited_channel_post', 'my_chat_member'):
             chat = update.get(key, {}).get('chat', {})
-            if chat.get('type') in ('group', 'supergroup'):
+            if chat.get('type') in ('group', 'supergroup', 'channel') and type(chat.get('id')) is int and chat['id'] < 0:
                 chats[str(chat['id'])] = chat['type']
     print(json.dumps(chats, indent=2))
     print('Only IDs/types shown; no message text or credentials. Verify the intended isolated chat before configuring.')
     if not chats:
-        print('Add the bot to the test group and send /start@YourBot there, then retry. An existing webhook must be removed privately first.')
+        print('Add the bot to the isolated group/channel; send /start@YourBot in a group or publish an owner-authored test channel post, then retry. Existing webhooks must be handled privately first.')
 
 
 def configure():
     token = getpass.getpass('Telegram bot token (hidden): ').strip()
-    chat_id = getpass.getpass('Exact private test/guild chat ID (hidden): ').strip()
-    kind = input('Chat type (group/supergroup): ').strip()
-    if not re.fullmatch(r'\d+:[A-Za-z0-9_-]{20,}', token) or not re.fullmatch(r'-\d+', chat_id) or kind not in ('group', 'supergroup'):
+    chat_id = getpass.getpass('Exact numeric test/guild destination ID (hidden): ').strip()
+    kind = input('Destination type (group/supergroup/channel): ').strip()
+    if not re.fullmatch(r'\d+:[A-Za-z0-9_-]{20,}', token) or not re.fullmatch(r'-\d+', chat_id) or kind not in ('group', 'supergroup', 'channel'):
         raise SystemExit('Invalid token, negative chat ID or supported chat type. Nothing uploaded.')
 
     def api(method, body):
@@ -85,10 +85,16 @@ def configure():
     chat = api('getChat', {'chat_id': chat_id})
     member = api('getChatMember', {'chat_id': chat_id, 'user_id': bot['id']})
     status = member.get('status')
-    allowed = status in ('member', 'administrator', 'creator', 'restricted')
-    allowed &= not (status == 'restricted' and (not member.get('is_member') or not member.get('can_send_messages')))
-    allowed &= not (status == 'member' and chat.get('permissions', {}).get('can_send_messages') is False)
-    if str(chat.get('id')) != chat_id or chat.get('type') != kind or not allowed:
+    identity = (type(bot.get('id')) is int and bot['id'] > 0 and bot.get('is_bot') is True
+                and member.get('user', {}).get('id') == bot['id'] and member.get('user', {}).get('is_bot') is True)
+    if kind == 'channel':
+        # Editing other administrators' posts is deliberately not required.
+        allowed = status == 'administrator' and member.get('can_post_messages') is True
+    else:
+        allowed = status in ('member', 'administrator', 'creator', 'restricted')
+        allowed &= not (status == 'restricted' and (not member.get('is_member') or not member.get('can_send_messages')))
+        allowed &= not (status == 'member' and chat.get('permissions', {}).get('can_send_messages') is False)
+    if not identity or type(chat.get('id')) is not int or chat['id'] >= 0 or str(chat['id']) != chat_id or chat.get('type') != kind or not allowed:
         raise SystemExit('Exact destination/type or bot send permission does not match. Nothing uploaded.')
     wrangler(['secret', 'bulk'], json.dumps({'TELEGRAM_BOT_TOKEN': token, 'TELEGRAM_CHAT_ID': chat_id}))
     print('Validated secrets uploaded. No message sent. Integration remains disabled until TELEGRAM_ENABLED=true is deployed.')

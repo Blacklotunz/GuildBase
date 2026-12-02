@@ -44,6 +44,7 @@ and home-screen manifest. There is no offline cache of authenticated data. Missi
 
 [Final release audit and coverage](docs/v1-release.md) records sources, unresolved mappings and acceptance evidence.
 [v1.1 Telegram setup, recovery and Moon Nez findings](docs/v1.1-release.md) covers the disabled-by-default proposal notifications.
+[v1.1.1 private-channel review and owner setup](docs/v1.1.1-telegram-channel.md) documents channel support and the audit handoff; it is not deployed.
 [Battle.net implementation](docs/battlenet-accounts.md) covers sessions and secure setup.
 
 ## Local development and checks

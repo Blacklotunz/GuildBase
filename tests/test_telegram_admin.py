@@ -144,6 +144,62 @@ class TelegramRecoveryTests(unittest.TestCase):
         self.assertNotIn('PRIVATE MESSAGE', output.getvalue())
         self.assertNotIn('123456:', output.getvalue())
 
+    def test_channel_discovery_recognizes_posts_edits_and_bot_membership_without_contents(self):
+        updates = [{'channel_post': {'chat': {'id': -100501, 'type': 'channel', 'title': 'PRIVATE TITLE'}, 'text': 'PRIVATE POST'}},
+                   {'edited_channel_post': {'chat': {'id': -100502, 'type': 'channel'}, 'caption': 'PRIVATE CAPTION'}},
+                   {'my_chat_member': {'chat': {'id': -100503, 'type': 'channel'}, 'new_chat_member': {'user': {'id': 123}}}},
+                   {'message': {'chat': {'id': -100504, 'type': 'supergroup'}, 'text': 'PRIVATE GROUP'}},
+                   {'channel_post': {'chat': {'type': 'channel'}, 'text': 'MALFORMED'}},
+                   {'message': {'chat': {'id': 123, 'type': 'private'}, 'text': 'PRIVATE DM'}}]
+        output = io.StringIO()
+        with patch.object(admin.getpass, 'getpass', return_value='123456:' + 'x' * 30), patch.object(admin, 'telegram', return_value=updates) as api, redirect_stdout(output):
+            admin.discover()
+        for chat in (-100501, -100502, -100503, -100504):
+            self.assertIn(str(chat), output.getvalue())
+        for private in ('PRIVATE TITLE', 'PRIVATE POST', 'PRIVATE CAPTION', 'PRIVATE GROUP', 'PRIVATE DM', 'MALFORMED', '123456:'):
+            self.assertNotIn(private, output.getvalue())
+        self.assertIn('channel_post', api.call_args.args[2]['allowed_updates'])
+        self.assertIn('my_chat_member', api.call_args.args[2]['allowed_updates'])
+        self.assertNotIn('chat_member', api.call_args.args[2]['allowed_updates'])
+
+    def configure(self, kind, bot=None, chat=None, member=None, entered_id='-100123'):
+        bot = bot if bot is not None else {'id': 123456, 'is_bot': True}
+        chat = chat if chat is not None else {'id': -100123, 'type': kind}
+        member = member if member is not None else {'status': 'administrator' if kind == 'channel' else 'member',
+                  'user': {'id': 123456, 'is_bot': True}, 'can_post_messages': True, 'can_edit_messages': False}
+        output = io.StringIO()
+        with patch.object(admin.getpass, 'getpass', side_effect=['123456:' + 'x' * 30, entered_id]), patch('builtins.input', return_value=kind), \
+             patch.object(admin, 'telegram', side_effect=lambda token, method, body: {'getMe': bot, 'getChat': chat, 'getChatMember': member}[method]), \
+             patch.object(admin, 'wrangler') as upload, redirect_stdout(output):
+            try:
+                admin.configure()
+            except SystemExit:
+                upload.assert_not_called()
+                raise
+            self.assertEqual(upload.call_count, 1)
+            self.assertEqual(upload.call_args.args[0], ['secret', 'bulk'])
+            self.assertNotIn('123456:', output.getvalue())
+            self.assertNotIn(entered_id, output.getvalue())
+
+    def test_channel_configuration_needs_posting_not_permission_to_edit_others(self):
+        for kind in ('group', 'supergroup', 'channel'):
+            with self.subTest(kind=kind):
+                self.configure(kind)
+
+    def test_configuration_rejects_wrong_channel_bot_identity_membership_and_missing_post_permission(self):
+        user = {'id': 123456, 'is_bot': True}
+        cases = [{'chat': {'id': -999, 'type': 'channel'}}, {'chat': {'id': -100123, 'type': 'supergroup'}},
+                 {'bot': {'id': 123456, 'is_bot': False}},
+                 {'member': {'status': 'member', 'user': user, 'can_post_messages': True}},
+                 {'member': {'status': 'administrator', 'user': user, 'can_post_messages': False, 'can_edit_messages': True}},
+                 {'member': {'status': 'administrator', 'user': {'id': 999, 'is_bot': True}, 'can_post_messages': True}},
+                 {'entered_id': '@not-a-numeric-channel'}, {'entered_id': '123'}]
+        for case in cases:
+            with self.subTest(case=case), self.assertRaises(SystemExit):
+                self.configure('channel', **case)
+        with self.assertRaises(SystemExit):
+            self.configure('private')
+
     def test_attach_original_then_retry_edit_preserves_message(self):
         self.recover('attach', message=456)
         self.assertEqual(self.job()['message_id'], 456)
