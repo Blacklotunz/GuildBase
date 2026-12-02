@@ -1,5 +1,21 @@
 # Isolated two-phone Telegram acceptance
 
+## Completed basic live acceptance — 2 December 2026
+
+Both test-only credential sets were uploaded through hidden local prompts. Actual Battle.net login and session reload
+were verified on the test origin, including three verified owned guild characters for the first tester. Two independent
+test accounts subsequently participated. The owner authorized enabling only test announcements and queuing the existing
+3 December 23:00 Europe/Rome proposal; the other proposal stayed disabled and unsent.
+
+The owner reported successful announcement receipt, exact-event deep link without automatic booking, booking/withdrawal
+updates, dungeon change and reconfirmation, and cancellation/cancelled-link handling. Read-only D1 verification confirmed
+the selected cancelled proposal at notification version/delivered version 9/9, `synced`, one message binding and no error.
+UI/phone behavior is owner-reported; the agent independently verified app routing, login persistence and database state.
+
+After the owner confirmed completion, **test Telegram announcements were disabled again**. The app/test database are
+retained for audit; production configuration/resources remain unchanged. No further test reservation or data cleanup was
+performed. Provider-failure/permission-removal scenarios remain covered by isolated fixtures, not this basic live run.
+
 ## Approved isolated deployment — 2 December 2026
 
 The owner approved creating/deploying only the personal **guildbase-telegram-test** Worker and separate D1 database.
