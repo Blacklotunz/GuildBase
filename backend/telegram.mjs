@@ -1,3 +1,4 @@
+import {departureExpiry} from './calendar.mjs';
 // Durable, disabled-by-default Telegram outbox. Never log upstream URLs/errors.
 const APP='https://guildbase-api.personal-migration.workers.dev/app/';
 function announcementApp(env){
@@ -18,7 +19,7 @@ async function readProposal(env,id){
  const row=await env.DB.prepare(`SELECT p.*,COALESCE((SELECT json_group_array(json_object('participant_id',r.participant_id,'nickname',n.nickname,'character_id',r.character_id,'role',s.role,'confirmed_revision',r.confirmed_revision)) FROM reservations r JOIN participants n ON n.id=r.participant_id JOIN seats s ON s.seat=r.seat WHERE r.slot=p.slot AND p.is_current=1),'[]') AS people FROM proposal_instances p WHERE p.id=?`).bind(id).first();
  if(!row)return null;const {people,...p}=row;return {...p,proposal_id:p.id,participants:JSON.parse(people)};
 }
-function status(p,now=new Date()){return !p?'expired':p.cancelled||!p.is_current?'cancelled':Date.parse(p.starts_at)<=now.getTime()?'expired':'active';}
+function status(p,now=new Date()){return !p?'expired':p.cancelled||!p.is_current?'cancelled':Date.parse(departureExpiry(p.starts_at))<=now.getTime()?'expired':'active';}
 function message(p,roster,catalog,base=APP,now=new Date()){
  const clean=v=>String(v||'').replace(/[\x00-\x1f]/g,' ').slice(0,120),name=catalog.dungeons.find(d=>d.id===p.dungeon_id)?.name||p.dungeon_id;
  const date=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',day:'numeric',month:'long',year:'numeric'}).format(new Date(p.starts_at)),hour=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(p.starts_at));

@@ -26,9 +26,12 @@ Creation audit records count, including cancelled proposals; reservations do not
 in the release week. Concurrent sixth/seventh submissions cannot both succeed; identical retries consume one proposal.
 The fixed policy is validated against `PROPOSAL_LIMIT=6`, `PROPOSAL_LIMIT_SCOPE=account`, `PROPOSAL_PERIOD=calendar_week`.
 
-The calendar independently shows today plus six Rome dates and only future departures, Tue/Thu/Sat/Sun at 21:00/23:00.
-At local midnight the server/browser advance the window. Stored future groups are not deleted when outside the window.
-Start times impose no fixed duration.
+The calendar independently shows 14 consecutive slots, every day at 21:00/23:00 Europe/Rome. Each expires exactly
+one hour after departure (exclusive boundary). At expiry its counterpart seven local calendar days later enters;
+calendar dates rather than 168-hour intervals preserve DST correctness. The API, browser and Telegram proposal links
+share this expiry. Existing proposals allow explicit capacity-limited joins during the grace hour; verbal consent
+is coordinated by members. Creation still requires a future departure. Retained bookings are never recreated by a
+window change. The weekly quota and Monday midnight reset are unchanged. Start times impose no fixed duration.
 
 ## Completions and collection
 

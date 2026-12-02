@@ -384,11 +384,11 @@ function nextRomeMidnight(now=new Date()){
  while(high-low>1){const mid=Math.floor((low+high)/2);if(romeDay(mid)===day)low=mid;else high=mid;}return high;
 }
 function visibleCalendarSlots(slots,now=new Date()){
- const start=Date.parse(romeDay(now)+'T00:00:00Z');return slots.filter(s=>Date.parse(s.starts_at)>now.getTime()&&Date.parse(s.slot.split('/')[0]+'T00:00:00Z')>=start&&Date.parse(s.slot.split('/')[0]+'T00:00:00Z')<start+7*86400000);
+ return slots.filter(s=>Date.parse(s.starts_at)+3600000>now.getTime()).slice(0,14);
 }
 function sharedNow(){return new Date(Date.now()+(numeric(shared.clockOffset)?shared.clockOffset:0));}
 let calendarTimer;
-function scheduleCalendar(){clearTimeout(calendarTimer);const now=sharedNow();const future=(shared.snapshot?.slots||[]).map(s=>Date.parse(s.starts_at)-now.getTime()).filter(t=>t>0);const delay=Math.min(60000,nextRomeMidnight(now)-now.getTime(),...future);calendarTimer=setTimeout(async()=>{if(shared.snapshot&&romeDay(shared.snapshot.server_time)!==romeDay(sharedNow()))await refreshAgenda();else if(state.data)renderCalendar();scheduleCalendar();},Math.max(50,delay+30));}
+function scheduleCalendar(){clearTimeout(calendarTimer);const now=sharedNow();const expiries=(shared.snapshot?.slots||[]).map(s=>Date.parse(s.starts_at)+3600000);const delay=Math.min(60000,...expiries.filter(t=>t>now.getTime()).map(t=>t-now.getTime()));calendarTimer=setTimeout(async()=>{if(shared.snapshot&&expiries.some(t=>t<=sharedNow().getTime()))await refreshAgenda();else if(state.data)renderCalendar();scheduleCalendar();},Math.max(50,delay+30));}
 function ownSelected(){const m=personalMain(state.data,state.selection);return m&&shared.me?.character_ids.includes(String(m.id))?[m]:[];}
 function dungeonById(id){return shared.catalog?.dungeons.find(d=>d.id===id);}
 function characterName(id){return state.data.members.find(m=>String(m.id)===id)?.name||"Personaggio non più nel roster";}
@@ -522,7 +522,7 @@ function renderProposalTarget(){const target=$('#proposal-destination'),id=reque
  if(!shared.me||!ACCOUNT_MODE)box.append(node('p',null,'Accedi con Battle.net per aprire questa proposta. Nessun posto viene prenotato aprendo il link.'),action('Accedi con Battle.net',beginLogin,true));
  else if(proposalTarget.loading||proposalTarget.id!==id)box.append(node('p','muted','Caricamento della proposta...'));
  else if(proposalTarget.error)box.append(node('p','availability',proposalTarget.error));
- else if(proposalTarget.data){const data=proposalTarget.data;if(data.status==='active')box.append(groupCard(data.proposal,data.proposal));else box.append(node('p','availability',data.status==='cancelled'?'Questa proposta è stata annullata.':'Questa proposta è scaduta.'));}
+ else if(proposalTarget.data){const data=proposalTarget.data;if(data.status==='active'&&Date.parse(data.proposal.starts_at)+3600000>sharedNow().getTime())box.append(groupCard(data.proposal,data.proposal));else box.append(node('p','availability',data.status==='cancelled'?'Questa proposta è stata annullata.':'Questa proposta è scaduta.'));}
  box.append(back);target.append(box);
 }
 function renderCalendar(){
@@ -532,7 +532,7 @@ function renderCalendar(){
   if(shared.error)list.append(node("p","availability","Mostriamo l’ultima agenda ricevuta. Aggiorna prima di confermare la disponibilità."));
   const now=sharedNow().getTime();
   for(const slot of visibleCalendarSlots(shared.snapshot.slots,new Date(now))){const group=shared.snapshot.groups.find(g=>g.slot===slot.slot&&!g.cancelled);list.append(groupCard(slot,group));}
-  for(const group of shared.snapshot.groups.filter(g=>Date.parse(g.starts_at)<=now))past.append(groupCard(group,group,true));
+  for(const group of shared.snapshot.groups.filter(g=>Date.parse(g.starts_at)+3600000<=now))past.append(groupCard(group,group,true));
   if(!past.children.length)past.append(empty("Nessun gruppo passato conservato."));
 }
 function groupCard(slot,group,readonly=false){
@@ -540,6 +540,7 @@ function groupCard(slot,group,readonly=false){
   if(group){card.append(node("h3",null,dungeonById(group.dungeon_id)?.name||group.dungeon_id));if(group.cancelled)card.append(node("p","availability","Proposta annullata"));
     const people=node("ul","party-list");for(const role of ['tank','healer','dps']){const booked=group.participants.filter(p=>p.role===role),capacity=role==='dps'?3:1;const row=node("li");row.append(node("strong",null,`${roleLabel(role)} · ${capacity-booked.length} posti liberi su ${capacity}`));for(const p of booked)row.append(node("span",p.confirmed_revision!==group.revision?"availability":null,`${p.nickname} · ${characterName(p.character_id)}${p.confirmed_revision!==group.revision?" · Dungeon cambiato: da riconfermare":""}`));people.append(row);}card.append(people);
     if(!readonly)card.append(action("Apri gruppo",()=>groupDialog(slot,group)));}
+  else if(Date.parse(slot.starts_at)<=sharedNow().getTime()){card.append(node("p","muted","Partenza passata: nuove proposte non disponibili."));}
   else{card.append(node("p","muted","Orario disponibile · 1 Tank, 1 Healer, 3 DPS"),action("Proponi dungeon",()=>groupDialog(slot,null),true));}
   return card;
 }

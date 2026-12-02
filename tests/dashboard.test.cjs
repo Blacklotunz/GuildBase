@@ -124,11 +124,12 @@ test('dungeon filters combine confirmations with inclusive levels and half-open 
  assert.equal(completionPeople(catalog.dungeons[2],people,[]).missing.length,0);
 });
 
-test('calendar midnight and visible window respect Rome DST and exclude started slots',()=>{
+test('calendar respects Rome DST and keeps grace slots until exact expiry',()=>{
  const {nextRomeMidnight,visibleCalendarSlots}=require('../web/app.js');
  for(const [now,next] of [['2026-03-28T23:00:00Z','2026-03-29T22:00:00Z'],['2026-10-24T22:00:00Z','2026-10-25T23:00:00Z'],['2026-12-01T22:59:59Z','2026-12-01T23:00:00Z']])assert.equal(new Date(nextRomeMidnight(new Date(now))).toISOString(),new Date(next).toISOString());
  const slots=[{slot:'2026-12-01/21:00',starts_at:'2026-12-01T20:00:00Z'},{slot:'2026-12-08/21:00',starts_at:'2026-12-08T20:00:00Z'}];
- assert.equal(visibleCalendarSlots(slots,new Date('2026-12-01T22:59:59Z')).length,0);
+ assert.deepEqual(visibleCalendarSlots(slots,new Date('2026-12-01T20:59:59.999Z')),slots);
+ assert.deepEqual(visibleCalendarSlots(slots,new Date('2026-12-01T21:00:00Z')),slots.slice(1));
  assert.deepEqual(visibleCalendarSlots(slots,new Date('2026-12-01T23:00:00Z')),slots.slice(1));
 });
 

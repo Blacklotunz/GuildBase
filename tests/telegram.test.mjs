@@ -223,3 +223,13 @@ test('disabled integration, cancelled unsent proposals, expiry and retention are
 test('DST-aware Italian message uses actual confirmed booking state and a stable read-only link',()=>{
  const p={id:'a'.repeat(32),starts_at:'2026-12-22T20:00:00Z',dungeon_id:'a',revision:1,is_current:1,cancelled:0,participants:[{character_id:'1',role:'tank',confirmed_revision:1}]};const result=Telegram.message(p,{members:[{id:'1',name:'Muriz Zone'}]},{dungeons:[{id:'a',name:'Hall of Thanes'}]},undefined,NOW);assert.match(result.text,/22 dicembre 2026, ore 21:00/);assert.match(result.text,/4 posti liberi.*1 Healer.*3 DPS/);assert.doesNotMatch(result.reply_markup.inline_keyboard[0][0].url,/reserve/);
 });
+
+test('Telegram proposal links and announcement status retain grace until exact expiry',()=>{
+ const p={id:'a'.repeat(32),starts_at:'2026-12-02T22:00:00.000Z',dungeon_id:'a',revision:1,is_current:1,cancelled:0,participants:[]};
+ const before=new Date('2026-12-02T22:59:59.999Z'),after=new Date('2026-12-02T23:00:00.000Z');
+ assert.equal(Telegram.status(p,before),'active');assert.equal(Telegram.status(p,after),'expired');
+ const roster={members:[]},catalog={dungeons:[{id:'a',name:'Hall of Thanes'}]};
+ const live=Telegram.message(p,roster,catalog,undefined,before),expired=Telegram.message(p,roster,catalog,undefined,after);
+ assert.match(live.text,/5 posti liberi/);assert.doesNotMatch(live.text,/Partenza passata/);
+ assert.match(expired.text,/Partenza passata/);assert.ok(live.reply_markup.inline_keyboard[0][0].url.endsWith(p.id));
+});

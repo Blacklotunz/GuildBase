@@ -1,4 +1,4 @@
-import {agendaSlots} from './calendar.mjs';
+import {agendaSlots,bookingCutoff} from './calendar.mjs';
 import {organizerPage} from './organizer.mjs';
 import Accounts from './account.mjs';
 import ProposalLimits from './proposals.mjs';
@@ -78,7 +78,7 @@ async function applyCommand(env,actor,body,path,now,makeStatements) {
 }
 function reservation({guard,mutate},actor,body,now) {
   if(!text(body.character_id)||!['tank','healer','dps'].includes(body.role)||!Number.isInteger(body.revision))fail(400,'Scegli personaggio, ruolo e revisione del gruppo.');
-  guard('EXISTS (SELECT 1 FROM groups WHERE slot=? AND cancelled=0 AND starts_at>? AND revision=?)',[body.slot,now.toISOString(),body.revision]);
+  guard('EXISTS (SELECT 1 FROM groups WHERE slot=? AND cancelled=0 AND starts_at>? AND revision=?)',[body.slot,bookingCutoff(now),body.revision]);
   guard('EXISTS (SELECT 1 FROM participant_characters WHERE participant_id=? AND character_id=?)',[actor.id,body.character_id]);
   mutate(`INSERT INTO reservations(slot,participant_id,character_id,seat,confirmed_revision,updated_at)
     SELECT ?,?,?,(SELECT s.seat FROM seats s WHERE s.role=? AND NOT EXISTS(SELECT 1 FROM reservations r WHERE r.slot=? AND r.seat=s.seat AND r.participant_id<>?) ORDER BY s.seat LIMIT 1),?,? WHERE $ONCE
@@ -170,7 +170,7 @@ export async function handle(request,env,now=new Date()) {
     await applyCommand(env,actor,body,path,now,async statements=>{
       const {guard,mutate}=statements;
       if(path==='/propose'){
-        const slot=agendaSlots(now).find(s=>s.slot===body.slot);if(!slot)fail(400,'Scegli un orario disponibile nei prossimi sette giorni.');
+        const slot=agendaSlots(now).find(s=>s.slot===body.slot);if(!slot||slot.starts_at<=now.toISOString())fail(400,'Scegli una partenza futura tra i 14 orari disponibili.');
         const quota=ProposalLimits.condition(env,actor.id,now);guard(quota.sql,quota.values);
         guard('NOT EXISTS (SELECT 1 FROM groups WHERE slot=? AND cancelled=0)',[body.slot]);
         mutate(`INSERT INTO groups(slot,starts_at,dungeon_id,creator_id,revision,cancelled,updated_at) SELECT ?,?,?,?,1,0,? WHERE $ONCE ON CONFLICT(slot) DO UPDATE SET dungeon_id=excluded.dungeon_id,creator_id=excluded.creator_id,revision=groups.revision+1,cancelled=0,updated_at=excluded.updated_at`,[body.slot,slot.starts_at,body.dungeon_id,actor.id,now.toISOString()]);
@@ -186,7 +186,7 @@ export async function handle(request,env,now=new Date()) {
         if(body.completed===false)mutate(`INSERT INTO completion_overrides SELECT ?,?,?,? WHERE $ONCE ON CONFLICT(character_id,dungeon_id) DO UPDATE SET participant_id=excluded.participant_id,updated_at=excluded.updated_at`,[actor.id,body.character_id,body.dungeon_id,now.toISOString()]);
         else mutate('DELETE FROM completion_overrides WHERE participant_id=? AND character_id=? AND dungeon_id=? AND $ONCE',[actor.id,body.character_id,body.dungeon_id]);
       }else{
-        guard('EXISTS (SELECT 1 FROM groups WHERE slot=? AND starts_at>? AND cancelled=0)',[body.slot,now.toISOString()]);
+        guard('EXISTS (SELECT 1 FROM groups WHERE slot=? AND starts_at>? AND cancelled=0)',[body.slot,bookingCutoff(now)]);
         if(path==='/leave')mutate('DELETE FROM reservations WHERE slot=? AND participant_id=? AND $ONCE',[body.slot,actor.id]);
         if(path==='/admin/correct')mutate('DELETE FROM reservations WHERE slot=? AND participant_id=? AND $ONCE',[body.slot,body.participant_id]);
         if(path==='/cancel'||path==='/change-dungeon'){
