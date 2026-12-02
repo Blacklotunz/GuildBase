@@ -13,6 +13,10 @@ fixture.events.push({id:'outside',member_id:'3',member_name:fixture.members[2].n
  {id:'yesterday',member_id:'1',member_name:fixture.members[0].name,kind:'level',before:24,after:25,observed_at:'2026-11-29T12:00:00Z',detail:{}});
 fixture.events.push({...fixture.events[0]});
 fixture.members[0].equipment=[{slot:'MAIN_HAND',item_id:25,name:'Worn Shortsword'}];
+fixture.craftables=[{recipe_id:900,name:'Recipe 900',profession_id:164,profession:'Blacksmithing',
+ crafted_item:{id:910,name:'Copper Dagger',quality:'RARE'},reagents:[{item_id:2840,name:'Copper Bar',quantity:2}],crafters:[
+ {id:'1',name:fixture.members[0].name},{id:'2',name:fixture.members[1].name}
+]}];
 const mapping={version:1,players:[{id:'fixture-player',nickname:'Nickname di prova',character_ids:['1','2'],main_character_id:'2'}]};
 let servedData=fixture,servedMapping=mapping;
 const server=http.createServer((req,res)=>{
@@ -26,102 +30,40 @@ const server=http.createServer((req,res)=>{
  res.setHeader('Content-Type',name.endsWith('.js')?'application/javascript':name.endsWith('.css')?'text/css':name.endsWith('.svg')?'image/svg+xml':'text/html');
  res.end(fs.readFileSync(path.join(root,'dist',name)));
 });
-const shotDir=process.env.QA_SCREENSHOT_DIR||os.tmpdir();
+// Current shared-layout journey plus contributor recipe acceptance at phone/desktop widths.
+const {check,go}=require('./ui-journey.cjs');
 (async()=>{
  server.listen(0,'127.0.0.1');await once(server,'listening');
- const url=process.env.LIVE_URL||`http://127.0.0.1:${server.address().port}/GuildBase/`;
- const live=!!process.env.LIVE_URL;
- const browser=await chromium.launch({executablePath:process.env.EDGE_EXECUTABLE||'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true});
- try{
-  for(const width of [320,390,1440]){
-   const context=await browser.newContext({viewport:{width,height:1000}}),page=await context.newPage();
-   const errors=[],failures=[];let requests=0;
-   page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
-   page.on('response',r=>{if(r.status()>=400)failures.push(`${r.status()} ${r.url()}`)});page.on('requestfailed',r=>{
-    // Edge may cancel its duplicate favicon fetch during an explicit reload.
-    if(r.url().endsWith('/favicon.svg')&&r.failure()?.errorText==='net::ERR_ABORTED')return;
-    failures.push(`${r.failure()?.errorText} ${r.url()}`);
-   });page.on('request',r=>{if(r.url().includes('/data/'))requests++});
-   if(!live)await page.clock.install({time:new Date('2026-11-30T13:00:00Z')});
-   const dataPromise=page.waitForResponse(r=>r.url().includes('data/site.json')).then(r=>r.json());
-   await page.goto(url,{waitUntil:'networkidle'});const data=await dataPromise;await page.locator('#onboarding').waitFor();
-   assert.equal(await page.locator('.navigation a').count(),7);
-   await page.getByRole('button',{name:'Non ora',exact:true}).click();await page.reload({waitUntil:'networkidle'});await page.locator('#roster-count').filter({hasText:'personaggi'}).waitFor();
-   assert.equal(await page.locator('#onboarding').isVisible(),false);
-   await page.getByRole('button',{name:'Scegli i miei personaggi',exact:true}).click();await page.locator('#selection-form').waitFor();
-   const chosen=personalMembers(data,data.members.slice(0,2).map(m=>String(m.id)));
-   // Check lower level first: initial suggestion must follow the highest selected level.
-   for(const member of [...chosen].reverse())await page.locator(`#selection-options input[value="${member.id}"]`).check();
-   assert.equal(await page.locator('#main-choice').inputValue(),String(chosen[0].id));
-   await page.locator('#main-choice').selectOption(String(chosen[1].id));
-   await page.getByRole('button',{name:'Salva selezione',exact:true}).click();
-   await page.getByRole('link',{name:'Home',exact:true}).click();
-   assert.equal(await page.locator('#home-main .character-card').getAttribute('data-member-id'),String(chosen[1].id));
-   await page.reload({waitUntil:'networkidle'});await page.locator('#home-main .character-card').waitFor();
-   assert.equal(await page.locator('#home-main .character-card').getAttribute('data-member-id'),String(chosen[1].id));
-   const beforeRequests=requests;
-   await page.locator('#home-main [data-character-id]').click();await page.locator('#character-dialog[open]').waitFor();
-   assert.equal(await page.getByRole('heading',{name:'Equipaggiamento',exact:true}).count(),1);
-   await page.keyboard.press('Escape');assert.equal(await page.locator('#character-dialog').isVisible(),false);
-   await page.getByRole('link',{name:'I miei personaggi',exact:true}).click();
-   assert.equal(await page.locator('#selected-characters .character-card').count(),2);
-   await page.getByRole('button',{name:'Modifica selezione e principale',exact:true}).click();
-   await page.locator('#main-choice').selectOption(String(chosen[0].id));await page.getByRole('button',{name:'Salva selezione',exact:true}).click();
-   await page.getByRole('link',{name:'Home',exact:true}).focus();await page.keyboard.press('Enter');
-   assert.equal(await page.locator('#home-main .character-card').getAttribute('data-member-id'),String(chosen[0].id));
-   await page.locator('#home-main [data-character-id]').click();await page.locator('#character-dialog[open]').waitFor();
-   if(!live){assert.equal(await page.locator('.equipment-list li').count(),1);assert.match(await page.locator('.equipment-list').innerText(),/ID 25/);}
-   await page.getByRole('button',{name:'Chiudi dettagli',exact:true}).click();
-   if(!live)assert.equal(await page.locator('#today-feed .feed-item').count(),2);
-   await page.getByRole('link',{name:'Novità della gilda',exact:true}).click();
-   if(!live)assert.equal(await page.locator('#guild-feed .feed-item').count(),4);
-   await page.getByRole('link',{name:'Panoramica gilda',exact:true}).click();
-   assert.equal(await page.locator('#player-groups .character-card').count(),data.members.length);
-   if(!live){await page.locator('.alts summary').click();assert.equal(await page.locator('.alts .character-card').first().isVisible(),true);}
-   await page.locator('#guild-search').fill(data.members[0].name);assert.equal(await page.locator('#player-groups .character-card').count()>0,true);await page.locator('#guild-search').fill('');
-   await page.getByRole('link',{name:'Professioni',exact:true}).click();
-   await page.locator('.profession-card summary').first().focus();await page.keyboard.press('Enter');assert.equal(await page.locator('.profession-card').first().getAttribute('open'),'');
-   assert.equal(await page.locator('.view:visible').count(),1);
-   assert.equal(await page.locator('.navigation a[aria-current=page]').count(),1);
-   assert.equal(requests,beforeRequests,'navigation/details must not refetch data');
-   for(const route of ['home','characters','news','guild','professions','dungeons','calendar']){
-     await page.locator(`[data-route=${route}]`).click();await page.locator(`#view-${route}`).waitFor();assert.equal(await page.locator(`#view-${route}`).isVisible(),true);
-    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`overflow ${width}/${route}`);
-   }
-   await page.getByRole('link',{name:'Home',exact:true}).click();await page.locator('#content').focus();
-   await page.goBack();await page.locator('#view-calendar').waitFor();await page.goForward();await page.locator('#view-home').waitFor();
-   await page.screenshot({path:path.join(shotDir,`guildbase-${live?'live':'fixture'}-home-${width}.png`),fullPage:true});
-   await page.getByRole('link',{name:'Panoramica gilda',exact:true}).click();await page.locator('#content').focus();
-   await page.screenshot({path:path.join(shotDir,`guildbase-${live?'live':'fixture'}-guild-${width}.png`),fullPage:true});
-   assert.deepEqual(errors,[]);assert.deepEqual(failures,[]);await context.close();
-   console.log(`PASS ${live?'published':'built fixture'} ${width}px: onboarding/dismissal, explicit main, edit/reload, seven views, details/ranking, keyboard, no overflow, no console/network errors`);
+ const browser=await chromium.launch({executablePath:'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',headless:true});
+ try{for(const width of [320,390,1440]){
+  const context=await browser.newContext({viewport:{width,height:1000},isMobile:width<700,hasTouch:width<700});
+  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(`http://127.0.0.1:${server.address().port}/GuildBase/`,{waitUntil:'networkidle'});
+  await page.getByRole('button',{name:'Non ora',exact:true}).click();
+  await page.reload({waitUntil:'networkidle'});await page.waitForFunction(()=>state.data&&shared.catalog&&!shared.busy);
+  assert.equal(await page.locator('#onboarding').isVisible(),false);
+  await go(page,'characters');await page.locator('#edit-selection').click();
+  await page.locator('#selection-options input').first().check();await page.getByRole('button',{name:'Salva selezione',exact:true}).click();
+  await page.locator('#selection-form').waitFor({state:'hidden'});
+  await check(page);
+  for(const theme of ['light','dark']){
+   if(await page.locator('html').getAttribute('data-theme')!==theme)await page.locator('#theme-toggle').click();
+   await go(page,'professions');await page.getByRole('link',{name:'Oggetti craftabili',exact:true}).click();
+   assert.equal(new URL(page.url()).hash,'#professions/craftables');
+   const search=page.getByRole('searchbox',{name:'Cerca un oggetto craftabile'});
+   await search.fill('  DAGGER  ');assert.equal(await page.locator('.craftable-row').count(),1);
+   const row=await page.locator('.craftable-row').innerText();assert.match(row,/Copper Dagger/);assert.match(row,/2 \u00d7 Copper Bar/);
+   for(const member of fixture.members.slice(0,2))assert.ok(row.includes(member.name));
+   assert.equal(await page.locator('.craftable-name').getAttribute('data-quality'),'RARE');
+   await search.fill('not present');assert.equal(await page.locator('.craftable-row').count(),0);
+   assert.match(await page.locator('#craftable-results').innerText(),/Nessun oggetto/);
+   await search.fill('');assert.equal(await page.locator('.craftable-row').count(),1);
+   await page.reload({waitUntil:'networkidle'});await page.locator('.craftable-row').waitFor();
+   assert.equal(await page.locator('#craftables-page').isVisible(),true);
+   if(width<700&&await page.locator('#sidebar-toggle').getAttribute('aria-expanded')==='true')await page.locator('#sidebar-toggle').click();
+   await page.getByRole('link',{name:'Punteggi',exact:true}).click();assert.equal(new URL(page.url()).hash,'#professions');
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   }
-  if(!live){
-   for(const mode of ['legacy','malformed','blocked','absent','empty','baseline']){
-    const context=await browser.newContext(),page=await context.newPage();
-    await page.clock.install({time:new Date('2026-11-30T13:00:00Z')});
-    if(mode==='legacy')await context.addInitScript(()=>localStorage.setItem('guildbase.characters.v1',JSON.stringify({version:1,ids:[1,'2'],dismissed:true})));
-    if(mode==='malformed')await context.addInitScript(()=>localStorage.setItem('guildbase.characters.v1','{'));
-    if(mode==='blocked')await context.addInitScript(()=>Object.defineProperty(window,'localStorage',{get(){throw Error('blocked')}}));
-    if(mode==='absent')await context.addInitScript(()=>localStorage.setItem('guildbase.characters.v1',JSON.stringify({version:2,ids:['missing'],mainId:'missing',dismissed:true})));
-    if(mode==='empty'||mode==='baseline'){
-     servedData={...fixture,events:[],history:{has_comparison:mode==='empty'}};
-     await context.addInitScript(()=>localStorage.setItem('guildbase.characters.v1',JSON.stringify({version:2,ids:['1'],mainId:'1',dismissed:true})));
-    }
-    await page.goto(url);await page.locator('#roster-count').filter({hasText:'personaggi'}).waitFor();
-    if(mode==='legacy')assert.equal(await page.locator('#home-main .character-card').getAttribute('data-member-id'),'1');
-    if(mode==='absent')assert.match(await page.locator('#home-main').innerText(),/non sono nel roster/);
-    if(mode==='malformed')assert.equal(await page.locator('#onboarding').isVisible(),true);
-    if(mode==='empty'||mode==='baseline'){
-     assert.match(await page.locator('#today-feed').innerText(),mode==='empty'?/Nessun incremento/:/Storico insufficiente/);
-     await page.getByRole('link',{name:'Novità della gilda',exact:true}).click();assert.match(await page.locator('#guild-feed').innerText(),mode==='empty'?/Nessun incremento/:/Storico insufficiente/);
-    }
-    if(mode==='blocked'){
-     await page.getByRole('link',{name:'Scegli i personaggi',exact:true}).click();await page.locator('#selection-options input').first().check();await page.getByRole('button',{name:'Salva selezione',exact:true}).click();assert.match(await page.locator('#preference-status').innerText(),/non consente il salvataggio/);
-    }
-    await context.close();servedData=fixture;console.log(`PASS compatibility and empty states: ${mode}`);
-   }
-   servedMapping={version:1,players:[]};const page=await browser.newPage();await page.goto(url+'#guild');await page.locator('#player-groups .character-card').first().waitFor();assert.equal(await page.locator('#player-groups .character-card').count(),fixture.members.length);await page.close();console.log('PASS all-unmapped roster remains discoverable');
-  }
- }finally{await browser.close();server.close();}
+  assert.deepEqual(errors,[]);await context.close();console.log(`PASS current navigation and recipe search/crafters/reagents/reload/themes at ${width}px`);
+ }}finally{await browser.close();server.close();}
 })().catch(error=>{console.error(error);server.close();process.exitCode=1});

@@ -1,4 +1,4 @@
-import {agendaSlots} from './calendar.mjs';
+import {agendaSlots,bookingCutoff} from './calendar.mjs';
 import {organizerPage} from './organizer.mjs';
 import Accounts from './account.mjs';
 import ProposalLimits from './proposals.mjs';
@@ -18,16 +18,25 @@ export async function cleanup(env,now=new Date()) {
   await Auction.cleanup(env,now);
   await Telegram.cleanup(env,now);
 }
+// Isolated acceptance can serve a real collector snapshot from its own assets.
+// This flag is ignored outside the explicit test environment.
+async function gameResponse(env,name,url,ttl=60){
+  if(env.GUILDBASE_ENV==='test'&&env.ISOLATED_GAME_DATA==='true'){
+    if(!env.ASSETS)return new Response('Isolated game data unavailable',{status:503});
+    return env.ASSETS.fetch(new Request('https://isolated-data.invalid/data/'+name));
+  }
+  return (env.TEST_GAME_FETCH||fetch)(url,{cf:{cacheTtl:ttl}});
+}
 async function roster(env) {
   if(env.TEST_ROSTER)return env.TEST_ROSTER;
-  const response=await fetch(env.ROSTER_URL||'https://mbarisione.github.io/GuildBase/data/site.json',{cf:{cacheTtl:60}});
+  const response=await gameResponse(env,'site.json',env.ROSTER_URL||'https://mbarisione.github.io/GuildBase/data/site.json');
   if(!response.ok)fail(503,'Roster temporaneamente non disponibile.');
   const data=await response.json();
   if(!Array.isArray(data.members)||!data.last_success_at||Date.now()-Date.parse(data.last_success_at)>30*DAY)fail(503,'Il roster deve essere aggiornato prima di modificare i gruppi.');return data;
 }
 async function validateDungeon(env,id,booking=true) {
   let data=env.TEST_CATALOG;
-  if(!data){const response=await fetch(env.CATALOG_URL||'https://mbarisione.github.io/GuildBase/data/dungeons.json',{cf:{cacheTtl:300}});if(!response.ok)fail(503,'Catalogo temporaneamente non disponibile.');data=await response.json();}
+  if(!data){const response=await gameResponse(env,'dungeons.json',env.CATALOG_URL||'https://mbarisione.github.io/GuildBase/data/dungeons.json',300);if(!response.ok)fail(503,'Catalogo temporaneamente non disponibile.');data=await response.json();}
   if(!text(id)||!data.dungeons.some(d=>d.id===id&&(!booking||d.party_size===5)))fail(400,'Scegli un dungeon valido dal catalogo; per i gruppi occorre una dimensione verificata di cinque giocatori.');
 }
 async function validateCharacter(env,id) {
@@ -78,7 +87,7 @@ async function applyCommand(env,actor,body,path,now,makeStatements) {
 }
 function reservation({guard,mutate},actor,body,now) {
   if(!text(body.character_id)||!['tank','healer','dps'].includes(body.role)||!Number.isInteger(body.revision))fail(400,'Scegli personaggio, ruolo e revisione del gruppo.');
-  guard('EXISTS (SELECT 1 FROM groups WHERE slot=? AND cancelled=0 AND starts_at>? AND revision=?)',[body.slot,now.toISOString(),body.revision]);
+  guard('EXISTS (SELECT 1 FROM groups WHERE slot=? AND cancelled=0 AND starts_at>? AND revision=?)',[body.slot,bookingCutoff(now),body.revision]);
   guard('EXISTS (SELECT 1 FROM participant_characters WHERE participant_id=? AND character_id=?)',[actor.id,body.character_id]);
   mutate(`INSERT INTO reservations(slot,participant_id,character_id,seat,confirmed_revision,updated_at)
     SELECT ?,?,?,(SELECT s.seat FROM seats s WHERE s.role=? AND NOT EXISTS(SELECT 1 FROM reservations r WHERE r.slot=? AND r.seat=s.seat AND r.participant_id<>?) ORDER BY s.seat LIMIT 1),?,? WHERE $ONCE
@@ -95,9 +104,12 @@ export async function handle(request,env,now=new Date()) {
     if(appPath==='/app')return Response.redirect(new URL('/app/',request.url),303);
     if(appPath.startsWith('/app/')&&request.method==='GET'){
       const path=appPath.slice(4)||'/';
+      // The account app must use its serving Worker, including isolated test
+      // deployments. Never inherit the production URL from shared static assets.
+      if(path==='/service.json')return json({api_url:new URL(request.url).origin,auth_mode:'battlenet'});
       if(['/data/site.json','/data/players.json','/data/dungeons.json'].includes(path)){
         const source=new URL('https://mbarisione.github.io/GuildBase'+path);
-        const response=await (env.TEST_GAME_FETCH||fetch)(source.href,{headers:{Accept:'application/json'},cf:{cacheTtl:60,cacheEverything:true}});
+        const response=await gameResponse(env,path.split('/').pop(),source.href);
         if(!response.ok)return new Response('Published game data unavailable',{status:503,headers:{'Cache-Control':'no-store'}});
         return new Response(response.body,{headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'}});
       }
@@ -167,7 +179,7 @@ export async function handle(request,env,now=new Date()) {
     await applyCommand(env,actor,body,path,now,async statements=>{
       const {guard,mutate}=statements;
       if(path==='/propose'){
-        const slot=agendaSlots(now).find(s=>s.slot===body.slot);if(!slot)fail(400,'Scegli un orario disponibile nei prossimi sette giorni.');
+        const slot=agendaSlots(now).find(s=>s.slot===body.slot);if(!slot||slot.starts_at<=now.toISOString())fail(400,'Scegli una partenza futura tra i 14 orari disponibili.');
         const quota=ProposalLimits.condition(env,actor.id,now);guard(quota.sql,quota.values);
         guard('NOT EXISTS (SELECT 1 FROM groups WHERE slot=? AND cancelled=0)',[body.slot]);
         mutate(`INSERT INTO groups(slot,starts_at,dungeon_id,creator_id,revision,cancelled,updated_at) SELECT ?,?,?,?,1,0,? WHERE $ONCE ON CONFLICT(slot) DO UPDATE SET dungeon_id=excluded.dungeon_id,creator_id=excluded.creator_id,revision=groups.revision+1,cancelled=0,updated_at=excluded.updated_at`,[body.slot,slot.starts_at,body.dungeon_id,actor.id,now.toISOString()]);
@@ -183,7 +195,7 @@ export async function handle(request,env,now=new Date()) {
         if(body.completed===false)mutate(`INSERT INTO completion_overrides SELECT ?,?,?,? WHERE $ONCE ON CONFLICT(character_id,dungeon_id) DO UPDATE SET participant_id=excluded.participant_id,updated_at=excluded.updated_at`,[actor.id,body.character_id,body.dungeon_id,now.toISOString()]);
         else mutate('DELETE FROM completion_overrides WHERE participant_id=? AND character_id=? AND dungeon_id=? AND $ONCE',[actor.id,body.character_id,body.dungeon_id]);
       }else{
-        guard('EXISTS (SELECT 1 FROM groups WHERE slot=? AND starts_at>? AND cancelled=0)',[body.slot,now.toISOString()]);
+        guard('EXISTS (SELECT 1 FROM groups WHERE slot=? AND starts_at>? AND cancelled=0)',[body.slot,bookingCutoff(now)]);
         if(path==='/leave')mutate('DELETE FROM reservations WHERE slot=? AND participant_id=? AND $ONCE',[body.slot,actor.id]);
         if(path==='/admin/correct')mutate('DELETE FROM reservations WHERE slot=? AND participant_id=? AND $ONCE',[body.slot,body.participant_id]);
         if(path==='/cancel'||path==='/change-dungeon'){

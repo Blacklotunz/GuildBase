@@ -14,30 +14,44 @@ async function setup(){
  const reserve=(i,role,extra={})=>call('/reserve',users[i].credential,cmd({slot,character_id:String(i),role,revision:1,...extra}));
  return {env,call,users,slot,cmd,propose,reserve};
 }
-test('Rome slots cover seven local dates, correct weekdays and DST offsets',()=>{
- assert.equal(romeStart('2026-03-28',21),'2026-03-28T20:00:00.000Z');
+test('14 daily Rome slots replace each expired departure with its counterpart seven local days later',()=>{
+ for(const boundary of ['2026-12-02T21:00:00Z','2026-12-02T23:00:00Z','2026-03-28T23:00:00Z','2026-10-24T22:00:00Z']){
+  const at=new Date(boundary),before=agendaSlots(new Date(at-1)),after=agendaSlots(at);
+  assert.equal(before.length,14);assert.equal(after.length,14);
+  assert.equal(new Set(after.map(s=>s.slot)).size,14);
+  assert.equal(Date.parse(before[0].starts_at)+3600000,+at);
+  assert.deepEqual(after.slice(0,13),before.slice(1));
+  const date=new Date(before[0].slot.slice(0,10)+'T00:00:00Z');date.setUTCDate(date.getUTCDate()+7);
+  assert.equal(after[13].slot,date.toISOString().slice(0,10)+before[0].slot.slice(10));
+ }
  assert.equal(romeStart('2026-03-29',21),'2026-03-29T19:00:00.000Z');
- assert.equal(romeStart('2026-10-24',23),'2026-10-24T21:00:00.000Z');
  assert.equal(romeStart('2026-10-25',23),'2026-10-25T22:00:00.000Z');
- const slots=agendaSlots(NOW);assert.equal(slots.length,8);
- assert.equal(slots.every(s=>['21:00','23:00'].some(t=>s.slot.endsWith(t))),true);
- assert.equal(new Set(slots.map(s=>s.slot)).size,8);
- assert.equal(slots.every(s=>s.slot.slice(0,10)>='2026-11-30'&&s.slot.slice(0,10)<='2026-12-06'),true);
- assert.equal(agendaSlots(new Date('2026-12-01T20:00:00Z')).some(s=>s.slot==='2026-12-01/21:00'),false);
- assert.equal(agendaSlots(new Date('2026-03-28T23:01:00Z'))[0].starts_at,'2026-03-29T19:00:00.000Z');
- assert.equal(agendaSlots(new Date('2026-10-24T22:01:00Z'))[0].starts_at,'2026-10-25T20:00:00.000Z');
+ for(const stamp of ['2026-03-28T20:30:00Z','2026-10-24T19:30:00Z']){
+  const slots=agendaSlots(new Date(stamp));assert.equal(slots.length,14);
+  assert.ok(slots.every(s=>Date.parse(s.expires_at)>Date.parse(stamp)));
+  assert.equal(new Set(slots.map(s=>new Date(s.slot.slice(0,10)).getUTCDay())).size,7);
+ }
 });
 
-test('a retained booking enters the seven-date window after Rome midnight without recreation',async()=>{
+test('Wednesday proposal joins during grace, respects capacity and expires at the exact shared boundary',async()=>{
  const s=await setup();try{
-  const slot='2026-12-08/21:00',at=new Date('2026-12-02T12:00:00Z');
-  assert.equal((await s.call('/propose',s.users[0].credential,s.cmd({slot,dungeon_id:'a',character_id:'0',role:'tank'}),at)).status,200);
-  const before=(await s.call('/agenda',null,null,new Date('2026-12-01T22:59:59Z'))).data;
-  assert.equal(before.slots.some(s=>s.slot===slot),false);assert.equal(before.groups.find(g=>g.slot===slot).participants.length,1);
-  const after=(await s.call('/agenda',null,null,new Date('2026-12-01T23:00:00Z'))).data;
-  assert.equal(after.slots.some(s=>s.slot===slot),true);assert.equal(after.groups.find(g=>g.slot===slot).participants.length,1);
+  const slot='2026-12-02/23:00',at=new Date('2026-12-02T12:00:00Z');
+  const created=await s.call('/propose',s.users[0].credential,s.cmd({slot,dungeon_id:'a',character_id:'0',role:'tank'}),at);
+  assert.equal(created.status,200);const id=created.data.groups.find(g=>g.slot===slot).proposal_id;
+  const grace=new Date('2026-12-02T22:59:59.999Z'),expiry=new Date('2026-12-02T23:00:00Z');
+  assert.equal((await s.call('/proposals/'+id,s.users[1].credential,null,grace)).data.status,'active');
+  const reserve=i=>s.cmd({slot,character_id:String(i),role:'healer',revision:1});
+  assert.equal((await s.call('/reserve',s.users[1].credential,reserve(1),grace)).status,200);
+  assert.equal((await s.call('/reserve',s.users[2].credential,reserve(2),grace)).status,409);
+  assert.equal((await s.call('/reserve',s.users[2].credential,s.cmd({slot,character_id:'2',role:'dps',revision:1}),expiry)).status,409);
+  assert.equal((await s.call('/proposals/'+id,s.users[1].credential,null,expiry)).data.status,'expired');
+  const before=(await s.call('/agenda',null,null,grace)).data,after=(await s.call('/agenda',null,null,expiry)).data;
+  assert.ok(before.slots.some(s=>s.slot===slot));assert.ok(!after.slots.some(s=>s.slot===slot));
+  assert.ok(after.slots.some(s=>s.slot==='2026-12-09/23:00'));assert.equal(after.groups.find(g=>g.slot===slot).participants.length,2);
+  assert.equal((await s.call('/propose',s.users[2].credential,s.cmd({slot:'2026-12-02/21:00',dungeon_id:'a'}),new Date('2026-12-02T20:30:00Z'))).status,400);
  }finally{s.env.DB.close()}
 });
+
 test('two competing proposals create only one group and atomic optional reservation',async()=>{
  const s=await setup();try{const results=await Promise.all([s.propose(0,{character_id:'0',role:'tank'}),s.propose(1,{character_id:'1',role:'tank'})]);assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);const snapshot=await s.call('/agenda');assert.equal(snapshot.data.groups.length,1);assert.equal(snapshot.data.groups[0].participants.length,1);}finally{s.env.DB.close()}
 });
@@ -96,4 +110,14 @@ test('organizer access requires its private key even with injected platform iden
   assert.match(await page.text(), /type="password"/);
   assert.equal(page.headers.get('Cache-Control'), 'no-store');
  } finally { s.env.DB.close(); }
+});
+
+test('isolated snapshot assets are used only on the explicit test environment',async()=>{
+ let calls=[];const assets={fetch:async request=>{calls.push(new URL(request.url).pathname);return Response.json({craftables:[{name:'Actual snapshot'}]});}};
+ const env={GUILDBASE_ENV:'test',ISOLATED_GAME_DATA:'true',ASSETS:assets,TEST_GAME_FETCH:async()=>{throw Error('Must not fetch production');}};
+ const response=await handle(new Request('https://test.workers.dev/app/data/site.json'),env,NOW);
+ assert.equal(response.status,200);assert.equal((await response.json()).craftables[0].name,'Actual snapshot');assert.deepEqual(calls,['/data/site.json']);
+ calls=[];const production={...env,GUILDBASE_ENV:'production',TEST_GAME_FETCH:async()=>Response.json({craftables:[]})};
+ assert.deepEqual((await (await handle(new Request('https://test.workers.dev/app/data/site.json'),production,NOW)).json()).craftables,[]);
+ assert.deepEqual(calls,[]);
 });

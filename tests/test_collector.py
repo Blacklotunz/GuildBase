@@ -5,7 +5,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from collector.collect import ApiResult, collect, empty_state, merge_member, public_projection, write_json, dungeon_statistics, prune_state, profile_details, equipment_list, refresh_item_media
+from collector.collect import ApiResult, collect, collect_craftables, empty_state, merge_member, profession_list, public_projection, write_json, dungeon_statistics, prune_state, profile_details, equipment_list, refresh_item_media, refresh_craftable_details, recipe_item_ids
 
 
 NOW = datetime(2026, 11, 22, 12, 0, tzinfo=timezone.utc)
@@ -157,6 +157,138 @@ class CollectorTests(unittest.TestCase):
         public = public_projection(state, CONFIG, NOW, "ok", "Scansione completata.")
         self.assertEqual(public["member_count"], 1)
         self.assertEqual(public["events"], [])
+
+    def test_profession_list_collects_known_recipes_from_every_tier(self):
+        payload = {"primaries": [{
+            "profession": {"id": 164, "name": "Blacksmithing"},
+            "tiers": [
+                {"skill_points": 120, "max_skill_points": 150, "known_recipes": [
+                    {"id": 900, "name": "Copper Dagger"},
+                    {"id": 901, "name": "Copper Shortsword"},
+                ]},
+                {"skill_points": 12, "max_skill_points": 75, "known_recipes": [
+                    {"id": 900, "name": "Copper Dagger"},
+                    {"id": 902, "name": "Rough Grinding Stone"},
+                ]},
+            ],
+        }]}
+        professions_list = profession_list(payload, "primaries", "2026-11-22T12:00:00Z")
+        self.assertEqual(
+            professions_list[0]["known_recipes"],
+            [
+                {"id": 900, "name": "Copper Dagger"},
+                {"id": 901, "name": "Copper Shortsword"},
+                {"id": 902, "name": "Rough Grinding Stone"},
+            ],
+        )
+
+    def test_collect_craftables_groups_by_recipe_and_lists_all_crafters(self):
+        state = self.first_state()
+        first = state["members"]["101"]
+        first["primary_professions"][0]["known_recipes"] = [
+            {"id": 900, "name": "Copper Dagger"},
+        ]
+        second = copy.deepcopy(first)
+        second.update({"id": "102", "name": "Ada", "slug": "ada"})
+        state["members"]["102"] = second
+        public = public_projection(state, CONFIG, NOW, "ok", "ok")
+        self.assertEqual(public["craftables"], [{
+            "recipe_id": 900,
+            "name": "Copper Dagger",
+            "profession_id": 164,
+            "profession": "Blacksmithing",
+            "crafters": [
+                {"id": "102", "name": "Ada"},
+                {"id": "101", "name": "Muriz Zone"},
+            ],
+        }])
+
+    def test_craftable_details_publish_output_quality_and_named_reagents(self):
+        state = self.first_state()
+        state["members"]["101"]["primary_professions"][0]["known_recipes"] = [
+            {"id": 900, "name": "Copper Dagger"},
+        ]
+        client = FakeClient({
+            "/data/wow/recipe/900": result({
+                "id": 900,
+                "crafted_item": {"id": 910},
+                "reagents": [{"reagent": {"id": 2840}, "quantity": 2}],
+            }),
+            "/data/wow/item/2840": result({
+                "id": 2840, "name": "Copper Bar", "quality": {"type": "COMMON"},
+            }),
+            "/data/wow/item/910": result({
+                "id": 910, "name": "Copper Dagger", "quality": {"type": "RARE"},
+            }),
+        })
+        requests = []
+        refresh_craftable_details(state, client, NOW, 3, requests)
+        craftable = public_projection(state, CONFIG, NOW, "ok", "ok")["craftables"][0]
+        self.assertEqual(craftable["crafted_item"], {
+            "id": 910, "name": "Copper Dagger", "quality": "RARE",
+        })
+        self.assertEqual(craftable["reagents"], [{
+            "item_id": 2840, "name": "Copper Bar", "quantity": 2,
+        }])
+        self.assertEqual([request["dataset"] for request in requests],
+                         ["craftable_recipe", "craftable_item", "craftable_item"])
+        later_requests = []
+        refresh_craftable_details(state, client, NOW.replace(day=23), 3, later_requests)
+        self.assertEqual(later_requests, [])
+
+    def test_recipe_details_ignore_invalid_reagents_and_accept_classic_quality_ids(self):
+        details = recipe_item_ids({
+            "crafted_item": {"id": 910, "quality": {"id": 3}},
+            "reagents": [
+                {"reagent": {"id": 2840}, "quantity": 2},
+                {"reagent": {"id": 0}, "quantity": 1},
+                {"reagent": {"id": 2850}, "quantity": 0},
+            ],
+        })
+        self.assertEqual(details["crafted_item_quality"], "RARE")
+        self.assertEqual(details["reagents"], [{"item_id": 2840, "quantity": 2}])
+
+    def test_collection_publishes_craftables_from_character_professions(self):
+        responses = self.scan_responses()
+        responses["/profile/wow/character/muriz-zone/professions"].data["primaries"][0]["tiers"] = [{
+            "skill_points": 92,
+            "max_skill_points": 150,
+            "known_recipes": [{"id": 900, "name": "Copper Dagger"}],
+        }]
+        _, public = collect(CONFIG, empty_state(NOW), NOW, FakeClient(responses))
+        self.assertEqual(public["craftables"][0]["recipe_id"], 900)
+        self.assertEqual(public["craftables"][0]["name"], "Copper Dagger")
+        self.assertEqual(public["craftables"][0]["crafters"], [{"id": "101", "name": "Muriz Zone"}])
+
+    def test_missing_known_recipe_data_preserves_last_valid_recipes(self):
+        state = self.first_state()
+        initial = result({"primaries": [{
+            "profession": {"id": 164, "name": "Blacksmithing"},
+            "skill_points": 92,
+            "max_skill_points": 150,
+            "tiers": [{"skill_points": 92, "max_skill_points": 150, "known_recipes": [
+                {"id": 900, "name": "Copper Dagger"},
+            ]}],
+        }], "secondaries": []})
+        merge_member(state, MEMBER, "2026-11-22T15:00:00Z", initial, equipment())
+        missing = result({"primaries": [{
+            "profession": {"id": 164, "name": "Blacksmithing"},
+            "skill_points": 93,
+            "max_skill_points": 150,
+        }], "secondaries": []})
+        merge_member(state, MEMBER, "2026-11-22T18:00:00Z", missing, equipment())
+        self.assertEqual(
+            state["members"]["101"]["primary_professions"][0]["known_recipes"],
+            [{"id": 900, "name": "Copper Dagger"}],
+        )
+        empty = result({"primaries": [{
+            "profession": {"id": 164, "name": "Blacksmithing"},
+            "skill_points": 93,
+            "max_skill_points": 150,
+            "tiers": [{"skill_points": 93, "max_skill_points": 150, "known_recipes": []}],
+        }], "secondaries": []})
+        merge_member(state, MEMBER, "2026-11-22T21:00:00Z", empty, equipment())
+        self.assertEqual(state["members"]["101"]["primary_professions"][0]["known_recipes"], [])
 
     def test_level_and_profession_increase_create_two_events(self):
         state = self.first_state()

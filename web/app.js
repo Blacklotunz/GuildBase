@@ -6,8 +6,15 @@ const DATA_ROOT='';
 const ENGLISH_PROFESSIONS = {129:"First Aid",164:"Blacksmithing",165:"Leatherworking",171:"Alchemy",182:"Herbalism",185:"Cooking",186:"Mining",197:"Tailoring",202:"Engineering",333:"Enchanting",356:"Fishing",393:"Skinning"};
 const LEGACY_NAMES={"Primo Soccorso":129,Forgiatura:164,Conciatura:165,Alchimia:171,Erbalismo:182,Cucina:185,Estrazione:186,Sartoria:197,Ingegneria:202,Incantamento:333,Pesca:356,Scuoiatura:393};
 const ENGLISH_CLASSES={1:"Warrior",2:"Paladin",3:"Hunter",4:"Rogue",5:"Priest",7:"Shaman",8:"Mage",9:"Warlock",11:"Druid"};
+const ITEM_QUALITIES={
+  POOR:{label:"Scadente",color:"#9d9d9d"},COMMON:{label:"Comune",color:"#ffffff"},
+  UNCOMMON:{label:"Non comune",color:"#1eff00"},RARE:{label:"Raro",color:"#0070dd"},
+  EPIC:{label:"Epico",color:"#a335ee"},LEGENDARY:{label:"Leggendario",color:"#ff8000"},
+  ARTIFACT:{label:"Artefatto",color:"#e6cc80"},HEIRLOOM:{label:"Cimelio",color:"#00ccff"},
+  WOW_TOKEN:{label:"Gettone WoW",color:"#00ccff"}
+};
 function professionName(p){return ENGLISH_PROFESSIONS[p.id||LEGACY_NAMES[p.name]]||p.name||"Professione";}
-const state = { data:null, mapping:{version:1,players:[]}, mappingError:false, selection:null, editorOpen:false, query:"", route:"home", storageError:false };
+const state = { data:null, mapping:{version:1,players:[]}, mappingError:false, selection:null, editorOpen:false, query:"", route:"home", professionPage:"rankings", storageError:false };
 let inputModality='pointer',lastTouchAt=0;
 const $ = (selector) => document.querySelector(selector);
 const numeric = (value) => typeof value === "number" && Number.isFinite(value);
@@ -78,6 +85,13 @@ function professionGroups(data) {
     const maximum=people.find(p=>numeric(p.current))?.current;
     return {...group,people,maximum,leaders:people.filter(p=>numeric(p.current)&&p.current===maximum)};
   }).sort((a,b)=>a.name.localeCompare(b.name,"en"));
+}
+function filterCraftables(craftables,query="") {
+  const search=String(query||"").trim().toLocaleLowerCase();
+  const items=Array.isArray(craftables)?craftables:[];
+  if(!search)return items;
+  return items.filter(item=>
+    [item?.name,item?.crafted_item?.name].some(name=>typeof name==="string"&&name.toLocaleLowerCase().includes(search)));
 }
 function playerGroups(data,mapping) {
   const assigned=new Set(); const groups=[];
@@ -218,14 +232,52 @@ function renderGuild() {
   const section=node('section','player-group');section.append(node('h2',null,'Personaggi da associare'));
   if(grouping.unmapped.length){const cards=node('div','card-grid');for(const member of grouping.unmapped)cards.append(characterCard(member));section.append(cards);}else section.append(empty('Tutti i personaggi sono associati a un gruppo condiviso.'));target.append(section);
 }
+function renderCraftables(data) {
+ const target=$('#craftable-results'),status=$('#craftable-search-status');target.replaceChildren();status.textContent='';
+ if(!state.data||!Array.isArray(state.data.craftables)){target.append(empty('Ricette craftabili non disponibili. Aggiorna i dati del collector.'));return;}
+ const visibleMembers=new Map(data.members.map(member=>[String(member.id),member]));
+ const craftables=state.data.craftables.map(item=>({...item,crafters:(Array.isArray(item.crafters)?item.crafters:[]).filter(crafter=>visibleMembers.has(String(crafter.id)))})).filter(item=>item.crafters.length);
+ const results=filterCraftables(craftables,$('#craftable-search').value);
+ status.textContent=`${results.length} ${results.length===1?'ricetta trovata':'ricette trovate'}.`;
+ if(!results.length){target.append(empty($('#craftable-search').value.trim()?'Nessun oggetto corrisponde alla ricerca.':'Nessuna ricetta craftabile rilevata.'));return;}
+ const list=node('ul','craftable-list');
+ for(const item of results){
+   const row=node('li','craftable-row'),identity=node('div','craftable-identity');
+   const craftedItem=item.crafted_item||{},displayName=craftedItem.name||item.name||`Recipe #${item.recipe_id}`,quality=ITEM_QUALITIES[craftedItem.quality];
+   const craftableName=node('strong','craftable-name',displayName);
+   if(quality){craftableName.dataset.quality=craftedItem.quality;craftableName.style.setProperty('--quality-color',quality.color);craftableName.title=quality.label;}
+   identity.append(craftableName,node('small','muted',item.profession||'Professione non disponibile'));
+   if(quality){const label=node('small','craftable-quality',quality.label);label.dataset.quality=craftedItem.quality;label.style.setProperty('--quality-color',quality.color);identity.append(label);}
+   if(Array.isArray(item.reagents)&&item.reagents.length){
+     const reagents=node('div','craftable-reagents-block');reagents.append(node('small','muted','Reagenti necessari'));
+     const reagentList=node('ul','craftable-reagents');
+     for(const reagent of item.reagents){
+       if(!Number.isSafeInteger(reagent?.quantity)||reagent.quantity<=0)continue;
+       const reagentName=typeof reagent.name==="string"&&reagent.name.trim()?reagent.name.trim():`Item #${reagent.item_id}`;
+       reagentList.append(node('li',null,`${reagent.quantity} × ${reagentName}`));
+     }
+     if(reagentList.childElementCount){reagents.append(reagentList);identity.append(reagents);}
+   }
+   const crafters=node('div','craftable-crafters');crafters.append(node('span','muted','Può creare: '));
+   item.crafters.forEach((crafter,index)=>{
+     if(index)crafters.append(document.createTextNode(', '));
+     const member=visibleMembers.get(String(crafter.id)),name=node('span','craftable-crafter',member?.name||crafter.name||String(crafter.id));
+     if(member?.class?.color)name.style.setProperty('--class-color',member.class.color);
+     crafters.append(name);
+   });
+   row.append(identity,crafters);list.append(row);
+ }
+ target.append(list);
+}
 function renderProfessions() {
   const target=$('#profession-list');target.replaceChildren();const data=guildDisplayData();
+  renderCraftables(data);
   $('#profession-coverage').textContent=data.members.some(m=>!m.freshness?.professions)?'Alcuni punteggi non sono disponibili. Un dato mancante non equivale a zero.':'';
   for(const [key,title] of [['primary_professions','Professioni primarie'],['secondary_professions','Professioni secondarie']]){
     const groups=professionGroups({...data,members:data.members.map(m=>({...m,[key==='primary_professions'?'secondary_professions':'primary_professions']:[]}))});
     const section=node('section','profession-category');section.append(node('h2',null,title));
     for(const group of groups){const row=node('article','profession-row'),identity=node('div','profession-identity');identity.append(professionIcon(group),node('h3',null,group.name));row.append(identity);const top=node('div','profession-top');
-      for(const person of group.people.slice(0,3)){const member=data.members.find(m=>String(m.id)===person.id),entry=node('div','profession-person');const button=characterPeek(member,`${person.name} \u00b7 ${score(person)} \u00b7 ${freshLabel(person.observed_at)}`);entry.append(button,node('strong','skill-score',score(person)),node('small','freshness',freshLabel(person.observed_at)));top.append(entry);}
+      for(const person of group.people.slice(0,3)){const member=data.members.find(m=>String(m.id)===person.id),entry=node('div','profession-person');const button=characterPeek(member,`${person.name} \u00b7 ${score(person)} \u00b7 ${freshLabel(person.observed_at)}`),name=node('strong','profession-person-name',person.name);if(member?.class?.color)name.style.setProperty('--class-color',member.class.color);entry.append(button,name,node('strong','skill-score',score(person)),node('small','freshness',freshLabel(person.observed_at)));top.append(entry);}
       row.append(top);section.append(row);
     }if(!groups.length)section.append(empty('Punteggi non ancora disponibili.'));target.append(section);
   }
@@ -332,11 +384,11 @@ function nextRomeMidnight(now=new Date()){
  while(high-low>1){const mid=Math.floor((low+high)/2);if(romeDay(mid)===day)low=mid;else high=mid;}return high;
 }
 function visibleCalendarSlots(slots,now=new Date()){
- const start=Date.parse(romeDay(now)+'T00:00:00Z');return slots.filter(s=>Date.parse(s.starts_at)>now.getTime()&&Date.parse(s.slot.split('/')[0]+'T00:00:00Z')>=start&&Date.parse(s.slot.split('/')[0]+'T00:00:00Z')<start+7*86400000);
+ return slots.filter(s=>Date.parse(s.starts_at)+3600000>now.getTime()).slice(0,14);
 }
 function sharedNow(){return new Date(Date.now()+(numeric(shared.clockOffset)?shared.clockOffset:0));}
 let calendarTimer;
-function scheduleCalendar(){clearTimeout(calendarTimer);const now=sharedNow();const future=(shared.snapshot?.slots||[]).map(s=>Date.parse(s.starts_at)-now.getTime()).filter(t=>t>0);const delay=Math.min(60000,nextRomeMidnight(now)-now.getTime(),...future);calendarTimer=setTimeout(async()=>{if(shared.snapshot&&romeDay(shared.snapshot.server_time)!==romeDay(sharedNow()))await refreshAgenda();else if(state.data)renderCalendar();scheduleCalendar();},Math.max(50,delay+30));}
+function scheduleCalendar(){clearTimeout(calendarTimer);const now=sharedNow();const expiries=(shared.snapshot?.slots||[]).map(s=>Date.parse(s.starts_at)+3600000);const delay=Math.min(60000,...expiries.filter(t=>t>now.getTime()).map(t=>t-now.getTime()));calendarTimer=setTimeout(async()=>{if(shared.snapshot&&expiries.some(t=>t<=sharedNow().getTime()))await refreshAgenda();else if(state.data)renderCalendar();scheduleCalendar();},Math.max(50,delay+30));}
 function ownSelected(){const m=personalMain(state.data,state.selection);return m&&shared.me?.character_ids.includes(String(m.id))?[m]:[];}
 function dungeonById(id){return shared.catalog?.dungeons.find(d=>d.id===id);}
 function characterName(id){return state.data.members.find(m=>String(m.id)===id)?.name||"Personaggio non più nel roster";}
@@ -470,7 +522,7 @@ function renderProposalTarget(){const target=$('#proposal-destination'),id=reque
  if(!shared.me||!ACCOUNT_MODE)box.append(node('p',null,'Accedi con Battle.net per aprire questa proposta. Nessun posto viene prenotato aprendo il link.'),action('Accedi con Battle.net',beginLogin,true));
  else if(proposalTarget.loading||proposalTarget.id!==id)box.append(node('p','muted','Caricamento della proposta...'));
  else if(proposalTarget.error)box.append(node('p','availability',proposalTarget.error));
- else if(proposalTarget.data){const data=proposalTarget.data;if(data.status==='active')box.append(groupCard(data.proposal,data.proposal));else box.append(node('p','availability',data.status==='cancelled'?'Questa proposta è stata annullata.':'Questa proposta è scaduta.'));}
+ else if(proposalTarget.data){const data=proposalTarget.data;if(data.status==='active'&&Date.parse(data.proposal.starts_at)+3600000>sharedNow().getTime())box.append(groupCard(data.proposal,data.proposal));else box.append(node('p','availability',data.status==='cancelled'?'Questa proposta è stata annullata.':'Questa proposta è scaduta.'));}
  box.append(back);target.append(box);
 }
 function renderCalendar(){
@@ -480,7 +532,7 @@ function renderCalendar(){
   if(shared.error)list.append(node("p","availability","Mostriamo l’ultima agenda ricevuta. Aggiorna prima di confermare la disponibilità."));
   const now=sharedNow().getTime();
   for(const slot of visibleCalendarSlots(shared.snapshot.slots,new Date(now))){const group=shared.snapshot.groups.find(g=>g.slot===slot.slot&&!g.cancelled);list.append(groupCard(slot,group));}
-  for(const group of shared.snapshot.groups.filter(g=>Date.parse(g.starts_at)<=now))past.append(groupCard(group,group,true));
+  for(const group of shared.snapshot.groups.filter(g=>Date.parse(g.starts_at)+3600000<=now))past.append(groupCard(group,group,true));
   if(!past.children.length)past.append(empty("Nessun gruppo passato conservato."));
 }
 function groupCard(slot,group,readonly=false){
@@ -488,6 +540,7 @@ function groupCard(slot,group,readonly=false){
   if(group){card.append(node("h3",null,dungeonById(group.dungeon_id)?.name||group.dungeon_id));if(group.cancelled)card.append(node("p","availability","Proposta annullata"));
     const people=node("ul","party-list");for(const role of ['tank','healer','dps']){const booked=group.participants.filter(p=>p.role===role),capacity=role==='dps'?3:1;const row=node("li");row.append(node("strong",null,`${roleLabel(role)} · ${capacity-booked.length} posti liberi su ${capacity}`));for(const p of booked)row.append(node("span",p.confirmed_revision!==group.revision?"availability":null,`${p.nickname} · ${characterName(p.character_id)}${p.confirmed_revision!==group.revision?" · Dungeon cambiato: da riconfermare":""}`));people.append(row);}card.append(people);
     if(!readonly)card.append(action("Apri gruppo",()=>groupDialog(slot,group)));}
+  else if(Date.parse(slot.starts_at)<=sharedNow().getTime()){card.append(node("p","muted","Partenza passata: nuove proposte non disponibili."));}
   else{card.append(node("p","muted","Orario disponibile · 1 Tank, 1 Healer, 3 DPS"),action("Proponi dungeon",()=>groupDialog(slot,null),true));}
   return card;
 }
@@ -520,9 +573,15 @@ async function startShared(){
   renderHome();renderPersonal();renderDungeons();renderCalendar();renderAccount();await refreshAgenda();if(state.route==='auction')openAuction();
 }
 function route() {
-  const requested=location.hash.slice(1).split('?')[0],known=["home","characters","news","guild","professions","dungeons","calendar","auction","account"];
+  const hashParts=location.hash.slice(1).split('?')[0].split('/'),requested=hashParts[0],known=["home","characters","news","guild","professions","dungeons","calendar","auction","account"];
   const view=known.includes(requested)?requested:"home";state.route=view;
+  state.professionPage=view==="professions"&&hashParts[1]==="craftables"?"craftables":"rankings";
   for(const id of known)$("#view-"+id).hidden=id!==view;
+  if(view==="professions"){
+    const craftables=state.professionPage==="craftables";
+    $("#profession-rankings-page").hidden=craftables;$("#craftables-page").hidden=!craftables;
+    for(const link of document.querySelectorAll('[data-profession-page]'))if(link.dataset.professionPage===state.professionPage)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");
+  }
   for(const link of document.querySelectorAll('[data-route]')){if(link.dataset.route===view)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");}
   if(view==="home"&&state.data)renderHome();
   if(view==="characters"&&state.data)renderPersonal();
@@ -532,7 +591,7 @@ function route() {
   if(view==="account"&&state.data)renderAccount();
   if(view==="auction"&&state.data)openAuction();
   if(view==="professions"&&state.data)renderProfessions();
-  document.title=`${ROUTE_LABELS[view]} · Il Magazzino`;$("#view-"+view).append($("#source-status"));renderHeader();
+  document.title=`${view==="professions"&&state.professionPage==="craftables"?"Oggetti craftabili · ":""}${ROUTE_LABELS[view]} · Il Magazzino`;$("#view-"+view).append($("#source-status"));renderHeader();
   $("#current-view-label").textContent=ROUTE_LABELS[view];$("#sidebar-toggle").setAttribute("aria-label",`${$("#main-navigation").hidden?'Apri':'Chiudi'} La tua gilda \u00b7 ${ROUTE_LABELS[view]}`);if(inputModality==='keyboard'){$("#content").tabIndex=-1;$("#content").focus({preventScroll:true});}else{$("#content").removeAttribute('tabindex');if(document.activeElement===$("#content"))$("#content").blur();}window.scrollTo(0,0);
 }
 function navigate(view) {
@@ -569,6 +628,7 @@ if(typeof document!=="undefined") {
   $('#dungeon-completion').addEventListener('change',event=>{dungeonView.completion=event.target.value;dungeonView.notice='';renderDungeons();});
   $('#dungeon-range').addEventListener('change',event=>{dungeonView.range=event.target.value;dungeonView.notice='';renderDungeons();});
   $('#dungeon-reset').addEventListener('click',showAllDungeons);
+  $('#craftable-search').addEventListener('input',()=>{if(state.data)renderCraftables(guildDisplayData());});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.data){refreshAgenda();}});
   window.addEventListener("hashchange",route);
   window.addEventListener("popstate",route);
@@ -594,7 +654,7 @@ if(typeof document!=="undefined"){
  function theme(){const dark=(override||(media.matches?'dark':'light'))==='dark';document.documentElement.dataset.theme=dark?'dark':'light';button.textContent=dark?'☀':'☾';button.setAttribute('aria-label',dark?'Attiva tema chiaro':'Attiva tema scuro');button.setAttribute('aria-pressed',String(dark));document.querySelector('meta[name=theme-color]').content=dark?'#090b09':'#f6f1e5';}
  button.addEventListener('click',()=>{override=document.documentElement.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('magaz.theme',override)}catch(_){}theme()});media.addEventListener('change',theme);theme();
 }
-if(typeof module!=="undefined")module.exports={romeDay,todayChanges,readSelection,saveSelection,personalMembers,personalMain,professionGroups,playerGroups,gainEvents,recommendedDungeons,displayedData,formatCopper,reliableXP,verifiedRange,completionState,fullCompletion,filterDungeons,completionPeople,nextRomeMidnight,visibleCalendarSlots};
+if(typeof module!=="undefined")module.exports={romeDay,todayChanges,readSelection,saveSelection,personalMembers,personalMain,professionGroups,filterCraftables,playerGroups,gainEvents,recommendedDungeons,displayedData,formatCopper,reliableXP,verifiedRange,completionState,fullCompletion,filterDungeons,completionPeople,nextRomeMidnight,visibleCalendarSlots};
 
 if(typeof document!=='undefined'){
  $('#auction-refresh').addEventListener('click',refreshAuction);

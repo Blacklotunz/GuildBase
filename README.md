@@ -31,8 +31,10 @@ and home-screen manifest. There is no offline cache of authenticated data. Missi
 
 - **Weekly proposals:** six per Battle.net account, Monday 00:00 Europe/Rome through the next Monday.
   DST-aware, counted by creation time; cancellations still count, joining does not. Atomic guards and idempotent retries remain in D1.
-- **Calendar:** today plus six local dates; Tue/Thu/Sat/Sun at 21:00 and 23:00. Times are starts, not fixed durations.
-  Future bookings remain stored and enter the window automatically. First proposer chooses the instance.
+- **Calendar:** 14 consecutive departures, every day at 21:00 and 23:00 Europe/Rome. Each expires exactly one hour
+  after departure; its counterpart seven local calendar days later enters then, including across DST. Explicit joins
+  to existing proposals remain possible during that grace hour when the role has capacity. New proposals require
+  future departures. First proposer chooses the instance; this does not impose a dungeon duration.
 - **Completion:** a positive count for a verified final encounter of that exact Forever instance, or a retained manual confirmation.
   Ten of 35 instances have verified encounter/statistic mappings. Missing statistics remain unknown.
   Explicit manual exclusion wins over subsequent scans until automatic detection is explicitly restored.
@@ -44,6 +46,7 @@ and home-screen manifest. There is no offline cache of authenticated data. Missi
 
 [Final release audit and coverage](docs/v1-release.md) records sources, unresolved mappings and acceptance evidence.
 [v1.1 Telegram setup, recovery and Moon Nez findings](docs/v1.1-release.md) covers the disabled-by-default proposal notifications.
+[v1.1.1 private-channel review and owner setup](docs/v1.1.1-telegram-channel.md) documents channel support and the audit handoff; it is not deployed.
 [Battle.net implementation](docs/battlenet-accounts.md) covers sessions and secure setup.
 
 ## Local development and checks
@@ -97,8 +100,9 @@ authentication failures, source outages and unusable output preserve the last wo
 23 days plus at most seven days in artifact storage; old observations and old artifact copies are actually removed.
 Failed refreshes retain valid values and their original observation timestamps. Public events cover seven days.
 
-D1 keeps accounts/preferences, sessions and transactional booking data separately. Groups, positive confirmations,
-audit and command records expire after 30 days. Negative completion corrections are user preferences, not re-dated
+D1 keeps accounts/preferences, sessions and transactional booking data separately. Group/proposal and Telegram outbox
+history expires 30 days after scheduled departure (`starts_at`), not creation. Positive confirmations expire 30 days after
+confirmation; audit and command records expire 30 days after creation. Negative completion corrections are user preferences, not re-dated
 Blizzard observations; character-association deletion cascades them. Collector icon caches obey state retention.
 If no publication succeeds for 30 days, disable Pages until refreshed: static hosting does not expire its files automatically.
 The Worker cron also performs cleanup. See [current shared-service operations](docs/shared-service.md).

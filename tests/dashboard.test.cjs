@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { romeDay, todayChanges, readSelection, saveSelection, personalMembers, professionGroups } = require('../web/app.js');
+const { romeDay, todayChanges, readSelection, saveSelection, personalMembers, professionGroups, filterCraftables } = require('../web/app.js');
 const { personalMain, playerGroups, gainEvents } = require('../web/app.js');
 const { recommendedDungeons } = require('../web/app.js');
 test('dungeon recommendations use explicit main and verified Forever ranges only',()=>{
@@ -82,6 +82,16 @@ test('profession rankings include secondary skills, ties, localized names, unkno
   assert.equal(groups.find(g=>g.id==='185').name,'Cooking');
 });
 
+test('craftable search matches recipe names case-insensitively and trims input',()=>{
+ const crafts=[{name:'Copper Dagger'},{name:'Rough Grinding Stone'}];
+ assert.deepEqual(filterCraftables(crafts,'  dagger '),[crafts[0]]);
+ assert.deepEqual(filterCraftables([{name:'Plans: Copper Dagger',crafted_item:{name:'Copper Dagger'}}],'dagger'),[{name:'Plans: Copper Dagger',crafted_item:{name:'Copper Dagger'}}]);
+ assert.deepEqual(filterCraftables([...crafts,{recipe_id:3}],''),[...crafts,{recipe_id:3}]);
+ assert.deepEqual(filterCraftables(crafts,'   '),crafts);
+ assert.deepEqual(filterCraftables(crafts,'unknown'),[]);
+ assert.deepEqual(filterCraftables(null,'dagger'),[]);
+});
+
 test('display filtering preserves source roster, history and unknown IDs',()=>{const {displayedData}=require('../web/app.js');const data={members:[{id:1},{id:2}],events:[{member_id:2}]};assert.deepEqual(displayedData(data,['2','999']).members,[{id:1}]);assert.equal(data.members.length,2);assert.equal(displayedData(data,['2']).events,data.events);});
 
 test('XP needs a verified current-level numerator and denominator; missing is never zero',()=>{
@@ -114,11 +124,12 @@ test('dungeon filters combine confirmations with inclusive levels and half-open 
  assert.equal(completionPeople(catalog.dungeons[2],people,[]).missing.length,0);
 });
 
-test('calendar midnight and visible window respect Rome DST and exclude started slots',()=>{
+test('calendar respects Rome DST and keeps grace slots until exact expiry',()=>{
  const {nextRomeMidnight,visibleCalendarSlots}=require('../web/app.js');
  for(const [now,next] of [['2026-03-28T23:00:00Z','2026-03-29T22:00:00Z'],['2026-10-24T22:00:00Z','2026-10-25T23:00:00Z'],['2026-12-01T22:59:59Z','2026-12-01T23:00:00Z']])assert.equal(new Date(nextRomeMidnight(new Date(now))).toISOString(),new Date(next).toISOString());
  const slots=[{slot:'2026-12-01/21:00',starts_at:'2026-12-01T20:00:00Z'},{slot:'2026-12-08/21:00',starts_at:'2026-12-08T20:00:00Z'}];
- assert.equal(visibleCalendarSlots(slots,new Date('2026-12-01T22:59:59Z')).length,0);
+ assert.deepEqual(visibleCalendarSlots(slots,new Date('2026-12-01T20:59:59.999Z')),slots);
+ assert.deepEqual(visibleCalendarSlots(slots,new Date('2026-12-01T21:00:00Z')),slots.slice(1));
  assert.deepEqual(visibleCalendarSlots(slots,new Date('2026-12-01T23:00:00Z')),slots.slice(1));
 });
 
