@@ -18,16 +18,25 @@ export async function cleanup(env,now=new Date()) {
   await Auction.cleanup(env,now);
   await Telegram.cleanup(env,now);
 }
+// Isolated acceptance can serve a real collector snapshot from its own assets.
+// This flag is ignored outside the explicit test environment.
+async function gameResponse(env,name,url,ttl=60){
+  if(env.GUILDBASE_ENV==='test'&&env.ISOLATED_GAME_DATA==='true'){
+    if(!env.ASSETS)return new Response('Isolated game data unavailable',{status:503});
+    return env.ASSETS.fetch(new Request('https://isolated-data.invalid/data/'+name));
+  }
+  return (env.TEST_GAME_FETCH||fetch)(url,{cf:{cacheTtl:ttl}});
+}
 async function roster(env) {
   if(env.TEST_ROSTER)return env.TEST_ROSTER;
-  const response=await fetch(env.ROSTER_URL||'https://mbarisione.github.io/GuildBase/data/site.json',{cf:{cacheTtl:60}});
+  const response=await gameResponse(env,'site.json',env.ROSTER_URL||'https://mbarisione.github.io/GuildBase/data/site.json');
   if(!response.ok)fail(503,'Roster temporaneamente non disponibile.');
   const data=await response.json();
   if(!Array.isArray(data.members)||!data.last_success_at||Date.now()-Date.parse(data.last_success_at)>30*DAY)fail(503,'Il roster deve essere aggiornato prima di modificare i gruppi.');return data;
 }
 async function validateDungeon(env,id,booking=true) {
   let data=env.TEST_CATALOG;
-  if(!data){const response=await fetch(env.CATALOG_URL||'https://mbarisione.github.io/GuildBase/data/dungeons.json',{cf:{cacheTtl:300}});if(!response.ok)fail(503,'Catalogo temporaneamente non disponibile.');data=await response.json();}
+  if(!data){const response=await gameResponse(env,'dungeons.json',env.CATALOG_URL||'https://mbarisione.github.io/GuildBase/data/dungeons.json',300);if(!response.ok)fail(503,'Catalogo temporaneamente non disponibile.');data=await response.json();}
   if(!text(id)||!data.dungeons.some(d=>d.id===id&&(!booking||d.party_size===5)))fail(400,'Scegli un dungeon valido dal catalogo; per i gruppi occorre una dimensione verificata di cinque giocatori.');
 }
 async function validateCharacter(env,id) {
@@ -100,7 +109,7 @@ export async function handle(request,env,now=new Date()) {
       if(path==='/service.json')return json({api_url:new URL(request.url).origin,auth_mode:'battlenet'});
       if(['/data/site.json','/data/players.json','/data/dungeons.json'].includes(path)){
         const source=new URL('https://mbarisione.github.io/GuildBase'+path);
-        const response=await (env.TEST_GAME_FETCH||fetch)(source.href,{headers:{Accept:'application/json'},cf:{cacheTtl:60,cacheEverything:true}});
+        const response=await gameResponse(env,path.split('/').pop(),source.href);
         if(!response.ok)return new Response('Published game data unavailable',{status:503,headers:{'Cache-Control':'no-store'}});
         return new Response(response.body,{headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'}});
       }

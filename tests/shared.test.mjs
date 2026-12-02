@@ -111,3 +111,13 @@ test('organizer access requires its private key even with injected platform iden
   assert.equal(page.headers.get('Cache-Control'), 'no-store');
  } finally { s.env.DB.close(); }
 });
+
+test('isolated snapshot assets are used only on the explicit test environment',async()=>{
+ let calls=[];const assets={fetch:async request=>{calls.push(new URL(request.url).pathname);return Response.json({craftables:[{name:'Actual snapshot'}]});}};
+ const env={GUILDBASE_ENV:'test',ISOLATED_GAME_DATA:'true',ASSETS:assets,TEST_GAME_FETCH:async()=>{throw Error('Must not fetch production');}};
+ const response=await handle(new Request('https://test.workers.dev/app/data/site.json'),env,NOW);
+ assert.equal(response.status,200);assert.equal((await response.json()).craftables[0].name,'Actual snapshot');assert.deepEqual(calls,['/data/site.json']);
+ calls=[];const production={...env,GUILDBASE_ENV:'production',TEST_GAME_FETCH:async()=>Response.json({craftables:[]})};
+ assert.deepEqual((await (await handle(new Request('https://test.workers.dev/app/data/site.json'),production,NOW)).json()).craftables,[]);
+ assert.deepEqual(calls,[]);
+});
