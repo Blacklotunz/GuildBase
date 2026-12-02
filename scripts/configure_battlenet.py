@@ -1,4 +1,5 @@
 """Run locally: masked client prompts, private stdin to Wrangler, no secret files."""
+import argparse
 import getpass
 import json
 import re
@@ -8,9 +9,17 @@ import subprocess
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
-config = root / 'backend/wrangler.toml'
-if not config.exists():
-    raise SystemExit('Personal Wrangler configuration is missing.')
+try:
+    from wrangler_target import target, provisioned
+except ModuleNotFoundError:
+    from scripts.wrangler_target import target, provisioned
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--config', default=str(root / 'backend/wrangler.toml'))
+args = parser.parse_args()
+selected = target(args.config)
+provisioned(selected)
+config = selected['path']
+print('Selected Battle.net Worker: ' + selected['data']['name'])
 npx = Path(shutil.which('npx.cmd') or shutil.which('npx'))
 npx_js = npx.parent / 'node_modules/npm/bin/npx-cli.js'
 command = ['node', str(npx_js)] if npx_js.exists() else [str(npx)]

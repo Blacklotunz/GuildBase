@@ -3,13 +3,15 @@ import argparse
 import getpass
 import json
 import re
-import shutil
-import subprocess
 import uuid
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+try:
+    from wrangler_target import target, provisioned, run
+except ModuleNotFoundError:
+    from scripts.wrangler_target import target, provisioned, run
 CONFIG = ROOT / 'backend/wrangler.toml'
 DB_NOW = "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))"
 BINDING_CONFLICTS = """SELECT bot_id,chat_id,message_id,COUNT(*) AS binding_count,
@@ -19,18 +21,11 @@ BINDING_CONFLICTS = """SELECT bot_id,chat_id,message_id,COUNT(*) AS binding_coun
 
 
 def wrangler(args, data=None):
-    npx = Path(shutil.which('npx.cmd') or shutil.which('npx') or 'npx')
-    cli = npx.parent / 'node_modules/npm/bin/npx-cli.js'
-    command = ['node', str(cli)] if cli.exists() else [str(npx)]
-    result = subprocess.run(command + ['--yes', 'wrangler@4'] + args + ['--config', str(CONFIG)],
-                            input=data, text=True, encoding='utf-8', capture_output=True, cwd=ROOT)
-    if result.returncode:
-        raise SystemExit('Wrangler failed; private output suppressed. Check personal Cloudflare login/configuration.')
-    return result.stdout
+    return run(target(CONFIG), args, data)
 
 
 def query(sql):
-    data = json.loads(wrangler(['d1', 'execute', 'guildbase', '--remote', '--json', '--command', sql]))
+    data = json.loads(wrangler(['d1', 'execute', 'DB', '--remote', '--json', '--command', sql]))
     return [row for result in data for row in result.get('results', [])]
 
 
@@ -71,12 +66,19 @@ def discover():
         print('Add the bot to the isolated group/channel; send /start@YourBot in a group or publish an owner-authored test channel post, then retry. Existing webhooks must be handled privately first.')
 
 
-def configure():
+def configure(validate_only=False):
+    selected = target(CONFIG)
+    variables = selected['data'].get('vars', {})
+    if not validate_only:
+        provisioned(selected)
+    print('Selected Worker: ' + selected['data']['name'] + '; D1: ' + selected['db']['database_name'])
     token = getpass.getpass('Telegram bot token (hidden): ').strip()
     chat_id = getpass.getpass('Exact numeric test/guild destination ID (hidden): ').strip()
     kind = input('Destination type (group/supergroup/channel): ').strip()
     if not re.fullmatch(r'\d+:[A-Za-z0-9_-]{20,}', token) or not re.fullmatch(r'-\d+', chat_id) or kind not in ('group', 'supergroup', 'channel'):
         raise SystemExit('Invalid token, negative chat ID or supported chat type. Nothing uploaded.')
+    if kind != variables.get('TELEGRAM_CHAT_TYPE'):
+        raise SystemExit('Entered type differs from selected config. Nothing uploaded.')
 
     def api(method, body):
         return telegram(token, method, body)
@@ -96,9 +98,14 @@ def configure():
         allowed &= not (status == 'member' and chat.get('permissions', {}).get('can_send_messages') is False)
     if not identity or type(chat.get('id')) is not int or chat['id'] >= 0 or str(chat['id']) != chat_id or chat.get('type') != kind or not allowed:
         raise SystemExit('Exact destination/type or bot send permission does not match. Nothing uploaded.')
+    if validate_only:
+        print('Telegram permissions validated. No credentials uploaded, no resources created, no message sent. Selected Telegram mode remains ' + str(variables.get('TELEGRAM_ENABLED')) + '.')
+        return
+    # Fail rather than let secret upload implicitly create a missing Worker.
+    wrangler(['secret', 'list'])
     wrangler(['secret', 'bulk'], json.dumps({'TELEGRAM_BOT_TOKEN': token, 'TELEGRAM_CHAT_ID': chat_id}))
     print('Validated secrets uploaded. No message sent. Integration remains disabled until TELEGRAM_ENABLED=true is deployed.')
-    print('Set TELEGRAM_CHAT_TYPE to the validated type in backend/wrangler.toml before enabling.')
+    print('Only the explicitly selected configuration was used. Telegram enablement was not changed.')
 
 
 def recover(args):
@@ -178,9 +185,12 @@ def resume_queue(args):
 
 
 def main():
+    global CONFIG
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--config', default=str(CONFIG), help='Exact Wrangler config path; missing/invalid targets never fall back')
     sub = parser.add_subparsers(dest='command', required=True)
-    sub.add_parser('configure')
+    setup = sub.add_parser('configure')
+    setup.add_argument('--validate-only', action='store_true', help='Read-only Telegram validation; no uploads, deployment or D1 changes')
     sub.add_parser('discover')
     sub.add_parser('status')
     sub.add_parser('check-bindings')
@@ -192,10 +202,9 @@ def main():
     recovery.add_argument('--message', type=int, help='ID of the manually verified original bot announcement, not an arbitrary editable message')
     recovery.add_argument('--confirm-reviewed', action='store_true', help='Confirm the actual announcement, proposal button, bot and destination were inspected; Telegram cannot verify an arbitrary message ID')
     args = parser.parse_args()
-    if not CONFIG.exists():
-        raise SystemExit('Personal backend/wrangler.toml is missing.')
+    CONFIG = target(args.config)['path']
     if args.command == 'configure':
-        configure()
+        configure(validate_only=args.validate_only)
     elif args.command == 'discover':
         discover()
     elif args.command == 'check-bindings':

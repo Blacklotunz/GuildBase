@@ -1,5 +1,10 @@
 // Durable, disabled-by-default Telegram outbox. Never log upstream URLs/errors.
 const APP='https://guildbase-api.personal-migration.workers.dev/app/';
+function announcementApp(env){
+ const value=env.TEST_APP_URL||env.APP_URL||(env.GUILDBASE_ENV==='test'?null:APP);
+ try{const url=new URL(value);if(url.protocol!=='https:'||url.pathname!=='/app/'||url.search||url.hash||url.username||url.password||(env.GUILDBASE_ENV==='test'&&url.origin===new URL(APP).origin))throw Error();return url.href;}
+ catch(_){throw problem('app_not_configured');}
+}
 const groupPaths=new Set(['/propose','/reserve','/leave','/cancel','/change-dungeon','/admin/correct']);
 function configured(env){return env.TELEGRAM_ENABLED==='true'&&/^\d+:[A-Za-z0-9_-]{20,}$/.test(env.TELEGRAM_BOT_TOKEN||'')&&/^-\d+$/.test(env.TELEGRAM_CHAT_ID||'')&&['group','supergroup','channel'].includes(env.TELEGRAM_CHAT_TYPE);}
 function enqueue({mutate},env,actor,body,path,now){
@@ -91,7 +96,7 @@ async function drain(env,now=new Date()){
    const suppressed=await env.DB.prepare(`UPDATE telegram_outbox SET state='suppressed',delivered_version=version WHERE proposal_id=? AND version=? AND state='pending' AND message_id IS NULL AND ${LEASE}`).bind(p.id,job.version,token).run();
    return {state:suppressed.meta.changes===1?'suppressed':'superseded'};
   }
-  phase='source';const {roster,catalog}=await gameData(env),body={chat_id:env.TELEGRAM_CHAT_ID,...message(p,roster,catalog,env.TEST_APP_URL||APP,now)};
+  phase='source';const app=announcementApp(env),{roster,catalog}=await gameData(env),body={chat_id:env.TELEGRAM_CHAT_ID,...message(p,roster,catalog,app,now)};
   method=job.message_id?'editMessageText':'sendMessage';if(job.message_id)body.message_id=job.message_id;else {body.disable_notification=false;body.allow_paid_broadcast=false;}
   // Claim exactly the version used to render. Checking and claiming are one SQL
   // operation, so a proposal update cannot slip between a read and the claim.
@@ -110,7 +115,7 @@ async function drain(env,now=new Date()){
   const failures=previous?.stage===phase&&Number.isSafeInteger(previous.retry_count)?Math.min(20,Math.max(0,previous.retry_count)+1):1;
   const preparation=phase==='source'||phase==='preflight';
   let state='pending',delay=Math.min(3600,30*2**Math.min(7,(preparation?failures:(job?.attempts||0)+1)-1));
-  if(['permission_denied','chat_not_authorized','destination_changed','message_missing','request_rejected','message_binding_conflict'].includes(reason))state='blocked';
+  if(['permission_denied','chat_not_authorized','destination_changed','message_missing','request_rejected','message_binding_conflict','app_not_configured'].includes(reason))state='blocked';
   // Preparation and explicit 429 rejections do not spend the delivery budget.
   // Unknown first sends never retry, including acknowledgement persistence loss.
   if(attempted&&method==='sendMessage'&&!['rate_limited','permission_denied','request_rejected'].includes(reason))state='ambiguous';

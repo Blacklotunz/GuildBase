@@ -74,6 +74,10 @@ test('switching a channel destination cannot silently move an existing message b
  const s=await setup('channel');try{await s.propose();await s.drain();await s.reserve(1,'healer');s.env.TELEGRAM_CHAT_ID='-100999999';assert.equal((await s.drain()).state,'blocked');const row=await s.job();assert.equal(row.chat_id,'-100123456');assert.equal(row.message_id,1);assert.match(row.last_error,/destination_changed/);assert.equal(s.calls.filter(c=>c.method==='sendMessage').length,1);assert.equal(s.calls.filter(c=>c.method==='editMessageText').length,0);
  }finally{s.close();}
 });
+test('test announcements use the explicit test app and never fall back to production',async()=>{
+ for(const valid of [true,false]){const s=await setup('channel');try{s.env.GUILDBASE_ENV='test';if(valid)s.env.APP_URL='https://guildbase-telegram-test.personal-migration.workers.dev/app/';await s.propose();assert.equal((await s.drain()).state,valid?'delivered':'blocked');if(valid)assert.match([...s.messages.values()][0].reply_markup.inline_keyboard[0][0].url,/^https:\/\/guildbase-telegram-test\.personal-migration\.workers\.dev\/app\/#calendar\?proposal=/);else assert.equal(s.messages.size,0);
+ }finally{s.close();}}
+});
 test('queue resume fails closed on permissions, destination mismatch and an unconfigured channel',async()=>{
  for(const variant of ['denied','wrong_chat','channel','restricted_left']){const s=await setup();try{await s.env.DB.prepare('UPDATE telegram_control SET paused=2').run();s.setFail(method=>variant==='restricted_left'&&method==='getChatMember'?Response.json({ok:true,result:{status:'restricted',can_send_messages:true,is_member:false}}):variant==='denied'&&method==='getChatMember'?Response.json({ok:false,error_code:403},{status:403}):method==='getChat'&&['wrong_chat','channel'].includes(variant)?Response.json({ok:true,result:{id:variant==='wrong_chat'?-999:-100123456,type:variant==='channel'?'channel':'supergroup'}}):null);assert.equal((await s.drain()).state,'blocked');assert.equal((await snapshot(s)).control.paused,1);const calls=s.calls.length;await s.drain(500);assert.equal(s.calls.length,calls);assert.equal(s.messages.size,0);
  }finally{s.close();}}

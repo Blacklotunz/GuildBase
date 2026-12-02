@@ -95,6 +95,9 @@ export async function handle(request,env,now=new Date()) {
     if(appPath==='/app')return Response.redirect(new URL('/app/',request.url),303);
     if(appPath.startsWith('/app/')&&request.method==='GET'){
       const path=appPath.slice(4)||'/';
+      // The account app must use its serving Worker, including isolated test
+      // deployments. Never inherit the production URL from shared static assets.
+      if(path==='/service.json')return json({api_url:new URL(request.url).origin,auth_mode:'battlenet'});
       if(['/data/site.json','/data/players.json','/data/dungeons.json'].includes(path)){
         const source=new URL('https://mbarisione.github.io/GuildBase'+path);
         const response=await (env.TEST_GAME_FETCH||fetch)(source.href,{headers:{Accept:'application/json'},cf:{cacheTtl:60,cacheEverything:true}});
