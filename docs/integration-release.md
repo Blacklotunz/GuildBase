@@ -46,6 +46,24 @@ and test proposals only. Disable/deploy in a finally/recovery step after the tes
 the existing disabled outbox automatically. Old acceptance records remain at
 [the test acceptance record](telegram-test-environment.md#live-acceptance-record).
 
+## Evidence from this integration run
+
+- Complete suites: 68 Python tests and 106 JavaScript tests; Worker/static builds, public-path validation and whitespace checks passed.
+- Real Edge fixture acceptance: current navigation and recipe searches/crafters/reagents at 320/390/1440 px, both themes,
+  reload/deep links; isolated HTTPS two-account OAuth/channel-link journey, authorization and shared calendar checks.
+- Actual isolated Worker version: `69fb01b1-3e89-49f8-aa40-dd60f02838e8`, runtime source equivalent to `4df0ac1` after folding calendar tests into their dedicated commit.
+  The selected remote D1 reports no pending migrations; no migration was applied by this integration run.
+- Actual test Battle.net login restored the original linked cancelled proposal, with a clear cancelled status and no
+  automatic booking. Reload preserved login. Real snapshot recipe searches for Arclight Spanner and Azure Silk Vest
+  showed reagent metadata at phone/desktop widths. No JavaScript errors or production API requests were observed.
+- The snapshot and recipe results above are real Blizzard observations. Capacity, exact expiry, next-slot replacement,
+  DST, two-member booking updates and failure/recovery cases use isolated fixtures, not accelerated remote time.
+- No new live Telegram announcement was sent in this run; test delivery remains false. A real newly available weekday
+  proposal, a wall-clock grace join/expiry/replacement and same-post Telegram confirmation remain to be accepted on the
+  remote test app. The earlier live Telegram acceptance remains valid evidence for its original scope only.
+- Production configuration hash remained unchanged. No production deployment, migration, booking or collector-state
+  write was performed. No test credential, private channel ID or database dump is tracked.
+
 ## Proposed production migration and rollout sequence (requires review/approval)
 
 1. Review the integration diff and acceptance evidence. Verify personal Workers Free/D1 allowances and no paid Telegram
