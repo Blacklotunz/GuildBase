@@ -128,7 +128,7 @@ function skillList(professions,known) {
 }
 function gameIcon(kind,id,label,fallback='?') {
   const box=node('span',`game-icon ${kind}-icon`,fallback);box.setAttribute('role','img');box.setAttribute('aria-label',label);
-  const allowed=kind==='class'?Object.hasOwn(ENGLISH_CLASSES,id):kind==='profession'?Object.hasOwn(ENGLISH_PROFESSIONS,id):kind==='race'?/^(1|2|3|4|5|6|7|8)-(male|female)$/.test(String(id)):false;
+  const allowed=kind==='class'?Object.hasOwn(ENGLISH_CLASSES,id):kind==='profession'?Object.hasOwn(ENGLISH_PROFESSIONS,id):kind==='race'?/^(1|2|3|4|5|6|7|8|95)-(male|female)$/.test(String(id)):false;
   if(allowed){const img=node('img');img.src=`assets/game/${kind}-${id}.jpg`;img.alt='';img.width=56;img.height=56;img.loading='lazy';img.addEventListener('error',()=>img.remove(),{once:true});box.append(img);}
   return box;
 }
