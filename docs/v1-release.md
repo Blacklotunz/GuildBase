@@ -79,13 +79,9 @@ The remaining **25/35** lack a verified observed statistic mapping and stay manu
 
 Excavation Site: Wetlands, City of Dalaran, The Drowned City, Krol'dok Stronghold, Alcaz Prison, Blackmaw Hold, Shaper's Terrace, Scarlet Monastery: Graveyard, Scarlet Monastery: Library, Scarlet Monastery: Armory, Scarlet Monastery: Cathedral, Razorfen Downs, Uldaman, Zul'Farrak, Maraudon, The Temple of Atal'Hakkar, Blackrock Depths, Lower Blackrock Spire, Upper Blackrock Spire, Scholomance, Stratholme: Live, Stratholme: Dead, Dire Maul: East, Dire Maul: North, Dire Maul: West.
 
-## Weekly proposals and auction copy
+## Proposal policy and auction copy
 
-Six proposals per stable authenticated account, Monday 00:00 Europe/Rome inclusive to next Monday exclusive.
-SQL enforcement and response usage share `weekBounds`; release-week existing audit records are included.
-Cancelled proposals count; joining does not. Atomic sixth/seventh competition and idempotent retries are tested.
-DST weeks correctly span 167 or 169 hours. The seven-date departure window and all existing reservations are independent.
-`Proposte questa settimana` shows actual used/limit and the next Monday reset.
+No weekly per-account proposal limit remains in the booking/metadata draft. Ownership, slot/seat capacity, idempotency and history are unchanged.
 
 Smazzi still uses integer copper and the pinned EU PvP Alliance market. Gold/silver/copper are English in results,
 favorites and price text. The redundant unit-buyout phrase is removed; the amount still means one item's lowest buyout.
@@ -93,8 +89,8 @@ Unavailable values remain distinct from zero and quantities/source timestamps ar
 
 ## Release acceptance and rollout
 
-Run the README checks, including `weekly.test.mjs` and isolated HTTPS browser acceptance. Fixture writes test inference,
-manual exclusion across reload/scans, restored automatic mode, historical evidence, weekly reset/concurrency,
+Run the README checks, including `public-cache.test.mjs` and isolated HTTPS browser acceptance. Fixture writes test inference,
+manual exclusion across reload/scans, restored automatic mode, historical evidence, unlimited proposals/concurrency,
 equipment fallback and touch dismissal. Viewport/touch emulation covers 320/390/1440px and a long account name;
 it is not a physical-phone check. Production writes are not used for tests.
 

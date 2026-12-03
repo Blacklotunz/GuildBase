@@ -20,18 +20,15 @@ Existing reservations keep their original character even after the displayed cha
 
 ## Proposals and calendar
 
-Six proposals per authenticated account per **calendar week**, Monday 00:00 Europe/Rome to next Monday 00:00.
-`backend/proposals.mjs` derives SQL enforcement and response usage from the same DST-aware boundaries.
-Creation audit records count, including cancelled proposals; reservations do not. Existing records since Monday count
-in the release week. Concurrent sixth/seventh submissions cannot both succeed; identical retries consume one proposal.
-The fixed policy is validated against `PROPOSAL_LIMIT=6`, `PROPOSAL_LIMIT_SCOPE=account`, `PROPOSAL_PERIOD=calendar_week`.
+There is no weekly per-account proposal limit. Historical creation/cancellation audit remains unchanged.
+Ownership, slot/role capacity, atomicity and request-id idempotency remain enforced.
 
 The calendar independently shows 14 consecutive slots, every day at 21:00/23:00 Europe/Rome. Each expires exactly
 one hour after departure (exclusive boundary). At expiry its counterpart seven local calendar days later enters;
 calendar dates rather than 168-hour intervals preserve DST correctness. The API, browser and Telegram proposal links
 share this expiry. Existing proposals allow explicit capacity-limited joins during the grace hour; verbal consent
 is coordinated by members. Creation still requires a future departure. Retained bookings are never recreated by a
-window change. The weekly quota and Monday midnight reset are unchanged. Start times impose no fixed duration.
+window change. Start times impose no fixed duration.
 
 ## Completions and collection
 

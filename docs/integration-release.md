@@ -9,8 +9,7 @@ The daily calendar/grace policy is a separate commit. No production rollout is a
 
 The window contains exactly 14 daily slots at 21:00/23:00 Europe/Rome. Expiry is departure plus one hour, exclusive;
 the same local slot seven calendar days later enters then. Verbal consent is coordinated by guild members, and joins
-remain explicit and capacity/ownership/revision checked. New proposals require future departure. Six proposals per
-account per Rome Monday-to-Monday week, cancellation counting and retention are unchanged.
+remain explicit and capacity/ownership/revision checked. New proposals require future departure. There is no weekly per-account proposal cap in the booking/metadata draft; retention and historical audit remain unchanged.
 
 ## Isolated acceptance
 
@@ -36,7 +35,7 @@ collected. Missing detail remains unknown; subsequent bounded scans can fill the
 reagent is invented from the recipe name.
 
 Deterministic fixtures verify exact expiry, Wednesday proposals, capacity-limited grace joins, Telegram status/link
-identity, seven-local-day replacement, 23:00 midnight rollover, both DST transitions, Monday quota reset, concurrent
+identity, seven-local-day replacement, 23:00 midnight rollover, both DST transitions, local midnight rollover, concurrent
 bookings, OAuth destination restoration and the existing Telegram fencing/recovery suite. Real login, real Telegram
 messages and clock-boundary observations must be reported separately; fixture clocks are never enabled in the remote
 Worker. Never alter remote proposal departure times merely to manufacture a grace-hour acceptance result.
