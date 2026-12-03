@@ -308,7 +308,15 @@ function formatCopper(value){if(!Number.isSafeInteger(value)||value<0)return 'Pr
 function copperParts(value){if(!Number.isSafeInteger(value)||value<0)return [];const values=[['gold',Math.floor(value/10000)],['silver',Math.floor(value%10000/100)],['copper',value%100]];return values.filter(([,n],i)=>n>0||(i===2&&value===0)).map(([name,amount])=>({name,amount}));}
 function coinPrice(value){const parts=copperParts(value),box=node('span','coin-price');if(!parts.length){box.textContent='Prezzo non disponibile';return box;}for(const part of parts){const amount=node('span','coin-amount',String(part.amount)),icon=node('span','coin-icon coin-'+part.name);icon.setAttribute('aria-hidden','true');amount.append(icon,node('span','sr-only',' '+part.name));box.append(amount,document.createTextNode(' '));}return box;}
 function auctionSnapshot(value){return new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(new Date(value));}
-function resetAuction(){auction.owner=null;auction.sequence++;auction.ids=[];auction.favorites=[];auction.results=[];auction.error='';auction.favoriteError='';auction.searchStatus='';auction.loading=false;auction.searching=false;auction.hasSearch=false;auction.query='';auction.favoriteVersion++;auction.pending.clear();if(typeof document!=='undefined')$('#auction-search').value='';}
+const AUCTION_REQUEST_MS=35000;
+function requestWithinDeadline(operation,ms,controller=new AbortController()){
+ let timer,onAbort;const timeout=new Promise((_,reject)=>{onAbort=()=>reject(Error('Richiesta interrotta.'));controller.signal.addEventListener('abort',onAbort,{once:true});if(controller.signal.aborted)onAbort();timer=setTimeout(()=>{reject(Error('Tempo di attesa esaurito. Riprova: gli ultimi prezzi noti restano disponibili.'));controller.abort();},ms);});
+ return Promise.race([Promise.resolve().then(()=>operation(controller.signal)),timeout]).finally(()=>{clearTimeout(timer);controller.signal.removeEventListener('abort',onAbort);});
+}
+function auctionApi(path,body,controller=new AbortController(),ms=AUCTION_REQUEST_MS){return requestWithinDeadline(signal=>api(path,body,shared.credential,signal),ms,controller);}
+function retainedAuctionQuotes(items,query=''){return items.map(m=>({...m,retained:true,retained_query:m.retained_query||query,stale:!!m.observed_at||m.stale}));}
+function validAuctionPayload(data){return Array.isArray(data?.favorite_ids)&&Array.isArray(data.items)&&data.items.every(m=>m&&Number.isSafeInteger(m.id)&&typeof m.name==='string'&&(m.observed_at==null||Number.isFinite(Date.parse(m.observed_at))));}
+function resetAuction(){auction.searchController?.abort();auction.owner=null;auction.sequence++;auction.ids=[];auction.favorites=[];auction.results=[];auction.error='';auction.favoriteError='';auction.searchStatus='';auction.loading=false;auction.searching=false;auction.hasSearch=false;auction.query='';auction.favoriteVersion++;auction.pending.clear();if(typeof document!=='undefined')$('#auction-search').value='';}
 async function pumpAuctionIcons(){
  if(auctionIcons.running)return;auctionIcons.running=true;
  while(auctionIcons.queue.length){const job=auctionIcons.queue.shift();if(!job.img.isConnected)continue;
@@ -326,7 +334,7 @@ function renderAuction(){
   const card=node('article','auction-card');card.dataset.itemId=String(item.id);
   const icon=node('div','auction-item-icon'),placeholder=node('span',null,'◇');placeholder.setAttribute('aria-hidden','true');icon.append(placeholder);
   if(item.has_icon!==false){const img=node('img');img.alt='';img.width=48;img.height=48;img.hidden=true;img.referrerPolicy='no-referrer';icon.append(img);auctionIcons.queue.push({img,placeholder,id:item.id});}
-  const body=node('div','auction-item-body');body.append(node('h3',null,item.name),node('small','muted','ID '+item.id));
+  const body=node('div','auction-item-body');body.append(node('h3',null,item.name),node('small','muted','ID '+item.id));if(target.id==='auction-results'&&item.retained_query&&item.retained_query!==auction.query)body.append(node('small','availability','Risultato precedente per '+item.retained_query));
   if(item.kind==='empty')body.append(node('p','auction-price',item.stale?'Ultima disponibilità nota: nessuna inserzione.':'Nessuna inserzione nella rilevazione della fonte.'));
   else{if(item.stale&&item.observed_at)body.append(node('p','availability','Ultimo prezzo noto'));const price=node('p','auction-price');price.append(coinPrice(item.copper));price.setAttribute('aria-label',formatCopper(item.copper)+' per oggetto');body.append(price);if(item.from_cache&&item.kind==='listed'&&!item.stale)body.append(node('small','freshness','Prezzo dalla cache condivisa'));}
   body.append(node('p','muted',item.quantity===null||item.quantity===undefined?'Quantità non disponibile':'In vendita: '+item.quantity),node('small','freshness',item.observed_at?'Rilevato il '+auctionSnapshot(item.observed_at):'Rilevazione della fonte non disponibile'));
@@ -342,21 +350,21 @@ async function openAuction(){if(!ACCOUNT_MODE||!shared.me){renderAuction();retur
 async function refreshAuction(){if(auction.loading)return;await loadAuctionFavorites();if(auction.hasSearch&&auction.query&&!auction.searching)await searchAuction(auction.query,++auction.sequence);}
 async function loadAuctionFavorites(){
  if(auction.loading||!shared.me||!ACCOUNT_MODE)return;const owner=shared.me.account_id,version=auction.favoriteVersion;auction.loading=true;auction.error='';renderAuction();
- try{const data=await api('/auction/favorites');if(shared.me?.account_id!==owner||version!==auction.favoriteVersion)return;auction.ids=data.favorite_ids;auction.favorites=data.items;auction.favoriteError='';}
- catch(error){if(shared.me?.account_id===owner)auction.error=error.message;}
+ try{const data=await auctionApi('/auction/favorites');if(!validAuctionPayload(data))throw Error('Risposta Smazzi non valida. Riprova.');if(shared.me?.account_id!==owner||version!==auction.favoriteVersion)return;auction.ids=data.favorite_ids;auction.favorites=data.items;auction.favoriteError='';}
+ catch(error){if(shared.me?.account_id===owner){auction.favorites=retainedAuctionQuotes(auction.favorites);auction.error=error.message;}}
  finally{if(shared.me?.account_id===owner){auction.loading=false;renderAuction();}}
 }
 async function searchAuction(q,sequence){
  const owner=shared.me?.account_id;if(!owner||!ACCOUNT_MODE)return;
- const version=auction.favoriteVersion;auction.searching=true;auction.hasSearch=true;auction.query=q;auction.results=[];auction.searchStatus='Ricerca in corso…';renderAuction();
- try{const data=await api('/auction/search?q='+encodeURIComponent(q));if(sequence!==auction.sequence||shared.me?.account_id!==owner)return;if(version===auction.favoriteVersion)auction.ids=data.favorite_ids;auction.results=data.items;
+ auction.searchController?.abort();const controller=new AbortController();auction.searchController=controller;const version=auction.favoriteVersion;auction.results=retainedAuctionQuotes(auction.results,auction.query);auction.searching=true;auction.hasSearch=true;auction.query=q;auction.searchStatus='Ricerca in corso…';renderAuction();
+ try{const data=await auctionApi('/auction/search?q='+encodeURIComponent(q),null,controller);if(!validAuctionPayload(data))throw Error('Risposta Smazzi non valida. Riprova.');if(sequence!==auction.sequence||shared.me?.account_id!==owner)return;if(version===auction.favoriteVersion)auction.ids=data.favorite_ids;auction.results=data.search_unavailable&&!data.items.length?auction.results:data.items;
   if(data.search_unavailable)auction.searchStatus='Ricerca temporaneamente non disponibile. Riprova tra poco.';
   else if(!data.items.length)auction.searchStatus='Nessun oggetto corrisponde alla ricerca.';
   else if(data.items.some(m=>m.lookup_failed))auction.searchStatus='Aggiornamento della fonte non riuscito. Gli eventuali prezzi noti restano visibili.';
   else auction.searchStatus=data.items.length===1?'Un oggetto trovato.':data.items.length+' oggetti trovati (massimo 10).';
   const current=new Map(data.items.map(m=>[m.id,m]));auction.favorites=auction.favorites.map(m=>current.get(m.id)||m);
- }catch(error){if(sequence!==auction.sequence||shared.me?.account_id!==owner)return;auction.results=[];auction.searchStatus=error.message;}
- finally{if(sequence===auction.sequence&&shared.me?.account_id===owner){auction.searching=false;renderAuction();}}
+ }catch(error){if(sequence!==auction.sequence||shared.me?.account_id!==owner)return;auction.searchStatus=error.message+(auction.results.length?' Ultimi risultati noti conservati.':'');}
+ finally{if(sequence===auction.sequence&&shared.me?.account_id===owner){auction.searching=false;auction.searchController=null;renderAuction();}}
 }
 function submitAuctionSearch(event){
  event.preventDefault();const input=$('#auction-search'),q=input.value.trim();
@@ -366,7 +374,7 @@ function submitAuctionSearch(event){
 }
 async function saveAuctionFavorite(item,saved){
  if(auction.pending.has(item.id))return;const owner=shared.me?.account_id;auction.pending.add(item.id);auction.favoriteError='';renderAuction();
- try{const data=await api('/auction/favorites',{item_id:item.id,saved});if(shared.me?.account_id!==owner)return;if(!Array.isArray(data.favorite_ids))throw Error('Risposta del servizio non valida.');
+ try{const data=await auctionApi('/auction/favorites',{item_id:item.id,saved});if(shared.me?.account_id!==owner)return;if(!Array.isArray(data.favorite_ids))throw Error('Risposta del servizio non valida.');
   auction.favoriteVersion++;const isSaved=data.favorite_ids.includes(item.id),ids=new Set(auction.ids);if(isSaved)ids.add(item.id);else ids.delete(item.id);auction.ids=[...ids];
   if(isSaved&&!auction.favorites.some(m=>m.id===item.id))auction.favorites.push(item);if(!isSaved)auction.favorites=auction.favorites.filter(m=>m.id!==item.id);
  }catch(error){if(shared.me?.account_id===owner){auction.favoriteErrorId=item.id;auction.favoriteError='Modifica dei preferiti non confermata. '+error.message+' Ricarica i preferiti prima di riprovare.';}}
@@ -409,10 +417,10 @@ function ownSelected(){const m=personalMain(state.data,state.selection);return m
 function dungeonById(id){return shared.catalog?.dungeons.find(d=>d.id===id);}
 function characterName(id){return state.data.members.find(m=>String(m.id)===id)?.name||"Personaggio non più nel roster";}
 function saveInvite(value){try{if(value)sessionStorage.setItem(INVITE_KEY,value);else sessionStorage.removeItem(INVITE_KEY);}catch(_){} }
-async function api(path,body,credential=shared.credential){
+async function api(path,body,credential=shared.credential,signal){
   if(!shared.url)throw Error("Servizio condiviso non configurato. Nessuna prenotazione è stata salvata.");
   let response;
-  try{response=await fetch(shared.url+path,{method:body?"POST":"GET",credentials:'same-origin',headers:{...(body?{"Content-Type":"application/json"}:{}),...(ACCOUNT_MODE&&body&&shared.me?{'X-GuildBase-CSRF':shared.me.csrf_token}:{}),...(credential&&shared.authMode!=='battlenet'?{Authorization:"Bearer "+credential}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:"no-store",signal:AbortSignal.timeout(path.startsWith('/auction/')?45000:15000)});}catch(_){if(path.startsWith('/auction/'))throw Error("Servizio Smazzi temporaneamente non disponibile.");throw Error("Servizio condiviso non raggiungibile. Esito non verificato: aggiorna i gruppi o riprova la stessa operazione.");}
+  try{response=await fetch(shared.url+path,{method:body?"POST":"GET",credentials:'same-origin',headers:{...(body?{"Content-Type":"application/json"}:{}),...(ACCOUNT_MODE&&body&&shared.me?{'X-GuildBase-CSRF':shared.me.csrf_token}:{}),...(credential&&shared.authMode!=='battlenet'?{Authorization:"Bearer "+credential}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:"no-store",signal:signal||AbortSignal.timeout(path.startsWith('/auction/')?45000:15000)});}catch(_){if(path.startsWith('/auction/'))throw Error("Servizio Smazzi temporaneamente non disponibile.");throw Error("Servizio condiviso non raggiungibile. Esito non verificato: aggiorna i gruppi o riprova la stessa operazione.");}
   let data;try{data=await response.json();}catch(_){throw Error("Risposta del servizio non valida. Nessuna conferma ricevuta.");}
   if(!response.ok)throw Error(data.error||`Operazione non riuscita (HTTP ${response.status}).`);
   return data;
@@ -673,7 +681,7 @@ if(typeof document!=="undefined"){
  function theme(){const dark=(override||(media.matches?'dark':'light'))==='dark';document.documentElement.dataset.theme=dark?'dark':'light';button.textContent=dark?'☀':'☾';button.setAttribute('aria-label',dark?'Attiva tema chiaro':'Attiva tema scuro');button.setAttribute('aria-pressed',String(dark));document.querySelector('meta[name=theme-color]').content=dark?'#090b09':'#f6f1e5';}
  button.addEventListener('click',()=>{override=document.documentElement.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('magaz.theme',override)}catch(_){}theme()});media.addEventListener('change',theme);theme();
 }
-if(typeof module!=="undefined")module.exports={romeDay,todayChanges,readSelection,saveSelection,personalMembers,personalMain,professionGroups,filterCraftables,playerGroups,gainEvents,recommendedDungeons,displayedData,formatCopper,copperParts,filterGuildEvents,latestProfessionObservation,professionObservationStatus,reliableXP,verifiedRange,completionState,fullCompletion,filterDungeons,completionPeople,nextRomeMidnight,visibleCalendarSlots};
+if(typeof module!=="undefined")module.exports={romeDay,todayChanges,readSelection,saveSelection,personalMembers,personalMain,professionGroups,filterCraftables,playerGroups,gainEvents,recommendedDungeons,displayedData,formatCopper,requestWithinDeadline,retainedAuctionQuotes,copperParts,filterGuildEvents,latestProfessionObservation,professionObservationStatus,reliableXP,verifiedRange,completionState,fullCompletion,filterDungeons,completionPeople,nextRomeMidnight,visibleCalendarSlots};
 
 if(typeof document!=='undefined'){
  $('#auction-refresh').addEventListener('click',refreshAuction);

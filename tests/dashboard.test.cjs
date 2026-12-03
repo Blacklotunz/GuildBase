@@ -163,3 +163,14 @@ test('profession summary uses latest valid observation while each stale or unkno
 test('coin parts omit zero denominations while unknown and zero remain distinct',()=>{
  const {copperParts}=require('../web/app.js');assert.deepEqual(copperParts(10000),[{name:'gold',amount:1}]);assert.deepEqual(copperParts(282),[{name:'silver',amount:2},{name:'copper',amount:82}]);assert.deepEqual(copperParts(0),[{name:'copper',amount:0}]);assert.deepEqual(copperParts(null),[]);assert.deepEqual(copperParts(-1),[]);
 });
+
+
+test('auction deadline covers a stalled response/body and permits the next attempt',async()=>{
+ const {requestWithinDeadline}=require('../web/app.js'),controller=new AbortController();let finish;
+ await assert.rejects(requestWithinDeadline(()=>new Promise(r=>finish=r),15,controller),/Tempo di attesa esaurito/);assert.equal(controller.signal.aborted,true);
+ finish('late stale response');assert.equal(await requestWithinDeadline(()=>Promise.resolve('next result'),100),'next result');
+ const newer=new AbortController(),old=requestWithinDeadline(()=>new Promise(()=>{}),100,newer);newer.abort();await assert.rejects(old,/interrotta/);
+});
+test('retaining a valid auction quote never advances its source timestamp or invents a price',()=>{
+ const {retainedAuctionQuotes}=require('../web/app.js'),items=[{id:17056,name:'Light Feather',copper:282,quantity:4,observed_at:'2026-12-01T10:00:00Z'},{id:7067,copper:null,observed_at:null}];const retained=retainedAuctionQuotes(items,'Light');assert.equal(retained[0].copper,282);assert.equal(retained[0].observed_at,items[0].observed_at);assert.equal(retained[0].stale,true);assert.equal(retained[1].copper,null);assert.equal(retained[1].observed_at,null);assert.equal(items[0].stale,undefined);
+});
