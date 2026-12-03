@@ -93,6 +93,24 @@ function filterCraftables(craftables,query="") {
   return items.filter(item=>
     [item?.name,item?.crafted_item?.name].some(name=>typeof name==="string"&&name.toLocaleLowerCase().includes(search)));
 }
+function craftableTooltipStats(item,craftedItem=item?.crafted_item||{},quality=ITEM_QUALITIES[craftedItem.quality]) {
+  const stats=[];
+  if(quality)stats.push({label:"Rarità",value:quality.label});
+  if(Number.isSafeInteger(craftedItem.id)&&craftedItem.id>0)stats.push({label:"ID oggetto",value:String(craftedItem.id)});
+  for(const [key,label] of [["item_level","Livello oggetto"],["required_level","Livello richiesto"],["armor","Armatura"]]){
+    if(numeric(craftedItem[key]))stats.push({label,value:String(craftedItem[key])});
+  }
+  if(typeof craftedItem.inventory_type==="string"&&craftedItem.inventory_type)stats.push({label:"Slot",value:craftedItem.inventory_type.replaceAll("_"," ").toLocaleLowerCase("it-IT")});
+  const itemStats=Array.isArray(craftedItem.stats)?craftedItem.stats:[];
+  for(const stat of itemStats){
+    if(!stat||typeof stat!=="object")continue;
+    const label=stat.name||stat.type?.name||stat.type||stat.key;
+    const value=stat.value??stat.amount;
+    if(typeof label==="string"&&label.trim()&&numeric(value))stats.push({label:label.trim(),value:`${value>0?"+":""}${value}`});
+  }
+  if(item?.profession)stats.push({label:"Professione",value:item.profession});
+  return stats;
+}
 function playerGroups(data,mapping) {
   const assigned=new Set(); const groups=[];
   for (const player of mapping.players || []) {
@@ -240,13 +258,35 @@ function renderCraftables(data) {
  const results=filterCraftables(craftables,$('#craftable-search').value);
  status.textContent=`${results.length} ${results.length===1?'ricetta trovata':'ricette trovate'}.`;
  if(!results.length){target.append(empty($('#craftable-search').value.trim()?'Nessun oggetto corrisponde alla ricerca.':'Nessuna ricetta craftabile rilevata.'));return;}
- const list=node('ul','craftable-list');
+ const list=node('ul','craftable-list');let tooltipCount=0;
  for(const item of results){
    const row=node('li','craftable-row'),identity=node('div','craftable-identity');
    const craftedItem=item.crafted_item||{},displayName=craftedItem.name||item.name||`Recipe #${item.recipe_id}`,quality=ITEM_QUALITIES[craftedItem.quality];
-   const craftableName=node('strong','craftable-name',displayName);
-   if(quality){craftableName.dataset.quality=craftedItem.quality;craftableName.style.setProperty('--quality-color',quality.color);craftableName.title=quality.label;}
-   identity.append(craftableName,node('small','muted',item.profession||'Professione non disponibile'));
+   const tooltip=node('span','craftable-tooltip'),tooltipId=`craftable-tooltip-${++tooltipCount}`;
+   tooltip.id=tooltipId;tooltip.setAttribute('role','tooltip');tooltip.append(node('strong','craftable-tooltip-title',displayName));
+   const stats=craftableTooltipStats(item,craftedItem,quality),statList=node('dl','craftable-tooltip-stats');
+   for(const stat of stats){const entry=node('div'),label=node('dt',null,stat.label),value=node('dd',null,stat.value);entry.append(label,value);statList.append(entry);}
+   if(statList.childElementCount)tooltip.append(statList);
+   const hasCombatStats=numeric(craftedItem.item_level)||numeric(craftedItem.required_level)||numeric(craftedItem.armor)||!!craftedItem.stats?.length;
+   if(!hasCombatStats)tooltip.append(node('small','craftable-tooltip-unavailable','Statistiche di combattimento non disponibili.'));
+   if(Array.isArray(item.reagents)&&item.reagents.length){
+     const reagentList=node('ul','craftable-tooltip-reagents');
+     for(const reagent of item.reagents){
+       if(!Number.isSafeInteger(reagent?.quantity)||reagent.quantity<=0)continue;
+       const reagentName=typeof reagent.name==="string"&&reagent.name.trim()?reagent.name.trim():`Item #${reagent.item_id}`;
+       reagentList.append(node('li',null,`${reagent.quantity} × ${reagentName}`));
+     }
+     if(reagentList.childElementCount){tooltip.append(node('strong','craftable-tooltip-section','Reagenti necessari'),reagentList);}
+   }
+   const nameWrap=node('span','craftable-tooltip-wrap'),craftableName=node('button','craftable-name',displayName);
+   craftableName.type='button';craftableName.setAttribute('aria-expanded','false');craftableName.setAttribute('aria-describedby',tooltipId);
+   craftableName.addEventListener('click',()=>craftableName.setAttribute('aria-expanded',String(inputModality==='keyboard'||craftableName.getAttribute('aria-expanded')!=='true')));
+   craftableName.addEventListener('focus',()=>{if(inputModality==='keyboard')craftableName.setAttribute('aria-expanded','true');});
+   craftableName.addEventListener('keydown',event=>{if(event.key==='Escape'){craftableName.setAttribute('aria-expanded','false');craftableName.blur();}});
+   craftableName.addEventListener('blur',()=>craftableName.setAttribute('aria-expanded','false'));
+   if(quality){craftableName.dataset.quality=craftedItem.quality;craftableName.style.setProperty('--quality-color',quality.color);tooltip.style.setProperty('--quality-color',quality.color);}
+   nameWrap.append(craftableName,tooltip);
+   identity.append(nameWrap,node('small','muted',item.profession||'Professione non disponibile'));
    if(quality){const label=node('small','craftable-quality',quality.label);label.dataset.quality=craftedItem.quality;label.style.setProperty('--quality-color',quality.color);identity.append(label);}
    if(Array.isArray(item.reagents)&&item.reagents.length){
      const reagents=node('div','craftable-reagents-block');reagents.append(node('small','muted','Reagenti necessari'));
@@ -654,7 +694,7 @@ if(typeof document!=="undefined"){
  function theme(){const dark=(override||(media.matches?'dark':'light'))==='dark';document.documentElement.dataset.theme=dark?'dark':'light';button.textContent=dark?'☀':'☾';button.setAttribute('aria-label',dark?'Attiva tema chiaro':'Attiva tema scuro');button.setAttribute('aria-pressed',String(dark));document.querySelector('meta[name=theme-color]').content=dark?'#090b09':'#f6f1e5';}
  button.addEventListener('click',()=>{override=document.documentElement.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('magaz.theme',override)}catch(_){}theme()});media.addEventListener('change',theme);theme();
 }
-if(typeof module!=="undefined")module.exports={romeDay,todayChanges,readSelection,saveSelection,personalMembers,personalMain,professionGroups,filterCraftables,playerGroups,gainEvents,recommendedDungeons,displayedData,formatCopper,reliableXP,verifiedRange,completionState,fullCompletion,filterDungeons,completionPeople,nextRomeMidnight,visibleCalendarSlots};
+if(typeof module!=="undefined")module.exports={romeDay,todayChanges,readSelection,saveSelection,personalMembers,personalMain,professionGroups,filterCraftables,craftableTooltipStats,playerGroups,gainEvents,recommendedDungeons,displayedData,formatCopper,reliableXP,verifiedRange,completionState,fullCompletion,filterDungeons,completionPeople,nextRomeMidnight,visibleCalendarSlots};
 
 if(typeof document!=='undefined'){
  $('#auction-refresh').addEventListener('click',refreshAuction);

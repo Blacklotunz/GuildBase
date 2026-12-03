@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { romeDay, todayChanges, readSelection, saveSelection, personalMembers, professionGroups, filterCraftables } = require('../web/app.js');
+const { romeDay, todayChanges, readSelection, saveSelection, personalMembers, professionGroups, filterCraftables, craftableTooltipStats } = require('../web/app.js');
 const { personalMain, playerGroups, gainEvents } = require('../web/app.js');
 const { recommendedDungeons } = require('../web/app.js');
 test('dungeon recommendations use explicit main and verified Forever ranges only',()=>{
@@ -90,6 +90,19 @@ test('craftable search matches recipe names case-insensitively and trims input',
  assert.deepEqual(filterCraftables(crafts,'   '),crafts);
  assert.deepEqual(filterCraftables(crafts,'unknown'),[]);
  assert.deepEqual(filterCraftables(null,'dagger'),[]);
+});
+
+test('craftable tooltip reports rarity and available item stats without inventing missing stats',()=>{
+ const item={profession:'Blacksmithing',crafted_item:{id:910,quality:'RARE',item_level:12,armor:8,stats:[{type:{name:'Stamina'},value:3}]}};
+ assert.deepEqual(craftableTooltipStats(item),[
+  {label:'Rarità',value:'Raro'},
+  {label:'ID oggetto',value:'910'},
+  {label:'Livello oggetto',value:'12'},
+  {label:'Armatura',value:'8'},
+  {label:'Stamina',value:'+3'},
+  {label:'Professione',value:'Blacksmithing'}
+ ]);
+ assert.deepEqual(craftableTooltipStats({crafted_item:{}}),[]);
 });
 
 test('display filtering preserves source roster, history and unknown IDs',()=>{const {displayedData}=require('../web/app.js');const data={members:[{id:1},{id:2}],events:[{member_id:2}]};assert.deepEqual(displayedData(data,['2','999']).members,[{id:1}]);assert.equal(data.members.length,2);assert.equal(displayedData(data,['2']).events,data.events);});
