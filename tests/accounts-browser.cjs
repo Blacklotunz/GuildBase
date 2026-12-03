@@ -99,7 +99,7 @@ const {once}=require('node:events'),{execFileSync}=require('node:child_process')
   await p.getByLabel('Personaggio per il posto').selectOption('');
   await p.getByRole('button',{name:'Pubblica proposta',exact:true}).click();await p.locator('#shared-dialog').waitFor({state:'hidden'});
   const graceId=await p.evaluate(slot=>shared.snapshot.groups.find(g=>g.slot===slot).proposal_id,graceSlot);
-  apiNow=new Date(graceStart+30*60000);await q.goto(base+'/app/#calendar?proposal='+graceId,{waitUntil:'networkidle'});
+  apiNow=new Date(graceStart+30*60000);await q.goto(base+'/app/#calendar?proposal='+graceId,{waitUntil:'networkidle'});await q.evaluate(()=>refreshAgenda());
   await q.waitForFunction(()=>proposalTarget.data?.status==='active');assert.equal(await q.locator('#proposal-destination .party-list span').count(),0);
   await q.locator('#proposal-destination').getByRole('button',{name:'Apri gruppo',exact:true}).click();
   await q.getByLabel('Personaggio per il posto').selectOption('2');await q.getByLabel('Ruolo',{exact:true}).selectOption('healer');
