@@ -95,10 +95,11 @@ function reservation({guard,mutate},actor,body,now) {
 }
 export async function handle(request,env,now=new Date()) {
   const origin=request.headers.get('Origin'),allowed=(env.ALLOWED_ORIGINS||'https://mbarisione.github.io').split(',').map(v=>v.trim());
-  const sameOrigin=origin===new URL(request.url).origin;
-  const cors=origin&&(allowed.includes(origin)||sameOrigin)?{'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'Authorization, Content-Type, X-GuildBase-CSRF','Access-Control-Allow-Methods':'GET, POST, OPTIONS'}:{};
+  const url=new URL(request.url),sameOrigin=origin===url.origin;
+  const originAllowed=allowed.includes(origin)||sameOrigin;
+  const cors=origin&&originAllowed?{'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'Authorization, Content-Type, X-GuildBase-CSRF','Access-Control-Allow-Methods':'GET, POST, OPTIONS'}:{};
   try{
-    if(origin&&!allowed.includes(origin)&&!sameOrigin)fail(403,'Origine non autorizzata.');
+    if(origin&&!originAllowed)fail(403,'Origine non autorizzata.');
     if(request.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
     const appPath=new URL(request.url).pathname;
     if(appPath==='/app')return Response.redirect(new URL('/app/',request.url),303);

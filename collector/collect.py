@@ -319,6 +319,9 @@ def collect_craftables(
                             crafted_item["name"] = item_name.strip()
                         if quality in ITEM_QUALITY_NAMES:
                             crafted_item["quality"] = quality
+                        for field in ("item_level", "required_level", "armor", "inventory_type", "stats"):
+                            if field in item:
+                                crafted_item[field] = copy.deepcopy(item[field])
                         craftable["crafted_item"] = crafted_item
                     reagents = []
                     for reagent in details.get("reagents") or []:
@@ -385,6 +388,61 @@ def recipe_item_ids(payload: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def item_combat_stats(payload: dict[str, Any]) -> dict[str, Any]:
+    preview = payload.get("preview_item")
+    sources = [preview, payload] if isinstance(preview, dict) else [payload]
+    result = {}
+
+    def positive_integer(field: str, aliases: tuple[str, ...] = ()) -> int | None:
+        for source in sources:
+            for key in (field, *aliases):
+                value = source.get(key)
+                if isinstance(value, dict):
+                    value = value.get("value")
+                if type(value) is int and value > 0:
+                    return value
+        return None
+
+    for field, aliases in (
+        ("item_level", ("level",)),
+        ("required_level", ()),
+        ("armor", ()),
+    ):
+        value = positive_integer(field, aliases)
+        if value is not None:
+            result[field] = value
+
+    for source in sources:
+        inventory_type = source.get("inventory_type")
+        if isinstance(inventory_type, dict):
+            inventory_type = inventory_type.get("name") or inventory_type.get("type")
+        if isinstance(inventory_type, str) and inventory_type.strip():
+            result["inventory_type"] = inventory_type.strip()
+            break
+
+    for source in sources:
+        raw_stats = source.get("stats")
+        if not isinstance(raw_stats, list):
+            continue
+        stats = []
+        for stat in raw_stats:
+            if not isinstance(stat, dict):
+                continue
+            stat_type = stat.get("type")
+            if isinstance(stat_type, dict):
+                label = stat_type.get("name") or stat_type.get("type") or stat_type.get("key")
+            else:
+                label = stat_type or stat.get("name") or stat.get("key")
+            value = stat.get("value", stat.get("amount"))
+            if (isinstance(label, str) and label.strip() and type(value) in (int, float)
+                    and math.isfinite(value)):
+                stats.append({"name": label.strip(), "value": value})
+        if stats:
+            result["stats"] = stats
+            break
+    return result
+
+
 def refresh_craftable_details(state, client, now, max_requests, requests):
     """Fetch cached recipe/item details as optional, bounded static-namespace requests."""
     if max_requests <= 0:
@@ -445,34 +503,42 @@ def refresh_craftable_details(state, client, now, max_requests, requests):
                     break
                 continue
             recipe_cache[str(recipe_id)] = recipe_item_ids(data) | {"checked_at": iso(now), "failed": False}
-        item_ids = sorted({
+        crafted_item_ids = {
+            recipe.get("crafted_item_id")
+            for recipe_id in recipe_ids
+            for recipe in [recipe_cache.get(str(recipe_id), {})]
+            if type(recipe.get("crafted_item_id")) is int and recipe["crafted_item_id"] > 0
+        }
+        reagent_item_ids = {
             item_id
             for recipe_id in recipe_ids
             for recipe in [recipe_cache.get(str(recipe_id), {})]
-            for item_id in ([recipe.get("crafted_item_id")] + [
-                reagent.get("item_id") for reagent in recipe.get("reagents") or []
-            ])
+            for item_id in [reagent.get("item_id") for reagent in recipe.get("reagents") or []]
             if type(item_id) is int and item_id > 0
-        })
+        }
+        item_ids = sorted(crafted_item_ids) + sorted(reagent_item_ids - crafted_item_ids)
         for item_id in item_ids:
-            if not stale(item_cache, item_id):
+            old = item_cache.get(str(item_id), {})
+            needs_combat_stats = item_id in crafted_item_ids and not old.get("combat_stats_checked")
+            if not (needs_combat_stats and not old.get("failed")) and not stale(item_cache, item_id):
                 continue
             path = f"/data/wow/item/{item_id}"
             attempted_request, data = get_optional(path, "craftable_item", item_id)
             if not attempted_request:
                 break
-            old = item_cache.get(str(item_id), {})
             if data is None:
                 item_cache[str(item_id)] = old | {"checked_at": iso(now), "failed": True}
                 if rate_limited or attempted >= max_requests or time.monotonic() - started > 90:
                     break
                 continue
             quality = item_quality(data.get("quality"))
-            item_cache[str(item_id)] = {
+            item_cache[str(item_id)] = old | {
                 **({"name": data["name"].strip()} if isinstance(data.get("name"), str) and data["name"].strip() else {}),
                 **({"quality": quality} if quality else {}),
+                **(item_combat_stats(data) if item_id in crafted_item_ids else {}),
                 "checked_at": iso(now),
                 "failed": False,
+                **({"combat_stats_checked": True} if item_id in crafted_item_ids else {}),
             }
     finally:
         if previous_timeout is not None:

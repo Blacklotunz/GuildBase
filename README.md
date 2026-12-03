@@ -40,7 +40,8 @@ and home-screen manifest. There is no offline cache of authenticated data. Missi
   Explicit manual exclusion wins over subsequent scans until automatic detection is explicitly restored.
   Observation time is never presented as the date of a historical run.
 - **Equipment icons:** shared item-ID media cache populated by the collector, verified Forever media URLs, compact fallback on failure.
-  No item metadata requests occur when opening character details.
+  Opening character details makes no item metadata requests. Craftable item details, including available combat stats, are
+  collected in the background and published in the static snapshot; tooltips make no requests.
 - **Auction:** pinned Forever AH key 18 / Blizzard house 110, EU PvP Alliance. Integer copper per unit;
   display uses gold/silver/copper. Shared 15-minute checks preserve source timestamps and last valid quotes.
 

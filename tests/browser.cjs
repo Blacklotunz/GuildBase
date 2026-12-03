@@ -14,7 +14,7 @@ fixture.events.push({id:'outside',member_id:'3',member_name:fixture.members[2].n
 fixture.events.push({...fixture.events[0]});
 fixture.members[0].equipment=[{slot:'MAIN_HAND',item_id:25,name:'Worn Shortsword'}];
 fixture.craftables=[{recipe_id:900,name:'Recipe 900',profession_id:164,profession:'Blacksmithing',
- crafted_item:{id:910,name:'Copper Dagger',quality:'RARE'},reagents:[{item_id:2840,name:'Copper Bar',quantity:2}],crafters:[
+ crafted_item:{id:910,name:'Copper Dagger',quality:'RARE',item_level:12,required_level:5,armor:8,stats:[{name:'Stamina',value:3}]},reagents:[{item_id:2840,name:'Copper Bar',quantity:2}],crafters:[
  {id:'1',name:fixture.members[0].name},{id:'2',name:fixture.members[1].name}
 ]},{recipe_id:901,name:'Recipe 901',profession_id:202,profession:'Engineering',
  crafted_item:{id:911,name:'Copper Widget',quality:'UNCOMMON'},reagents:[{item_id:2840,name:'Copper Bar',quantity:1}],crafters:[
@@ -22,8 +22,10 @@ fixture.craftables=[{recipe_id:900,name:'Recipe 900',profession_id:164,professio
 ]}];
 const mapping={version:1,players:[{id:'fixture-player',nickname:'Nickname di prova',character_ids:['1','2'],main_character_id:'2'}]};
 let servedData=fixture,servedMapping=mapping;
+let itemStatsCalls=0;
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://localhost');
+ if(/^\/item-stats\/\d+$/.test(url.pathname)){itemStatsCalls++;res.statusCode=404;return res.end();}
  if(url.pathname==='/GuildBase/data/site.json'){res.setHeader('Content-Type','application/json');return res.end(JSON.stringify(servedData));}
  if(url.pathname==='/GuildBase/data/players.json'){res.setHeader('Content-Type','application/json');return res.end(JSON.stringify(servedMapping));}
  if(url.pathname==='/GuildBase/data/dungeons.json'){res.setHeader('Content-Type','application/json');return res.end(fs.readFileSync(path.join(root,'dungeons.json')));}
@@ -61,6 +63,11 @@ const {check,go}=require('./ui-journey.cjs');
    for(const member of fixture.members.slice(0,2))assert.ok(row.includes(member.name));
    assert.equal(await page.locator('.craftable-name').getAttribute('data-quality'),'RARE');
    assert.equal(await page.locator('.craftable-name').evaluate(name=>getComputedStyle(name).color),'rgb(0, 112, 221)');
+   itemStatsCalls=0;await page.locator('.craftable-name').click();
+   await page.waitForFunction(()=>document.querySelector('.craftable-tooltip-stats')?.innerText.includes('Livello oggetto'));
+   assert.equal(itemStatsCalls,0);
+   const tooltipText=await page.locator('.craftable-tooltip').first().innerText();
+   assert.match(tooltipText,/12/);assert.match(tooltipText,/2 \u00d7 Copper Bar/);assert.doesNotMatch(tooltipText,/Professione/);
    const profession=page.locator('#craftable-profession');
    await search.fill('');await profession.selectOption({label:'Engineering'});
    assert.equal(await page.locator('.craftable-row').count(),1);assert.match(await page.locator('.craftable-row').innerText(),/Engineering/);

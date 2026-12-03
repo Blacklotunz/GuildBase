@@ -115,6 +115,15 @@ function craftableTooltipStats(item,craftedItem=item?.crafted_item||{},quality=I
   }
   return stats;
 }
+function renderCraftableTooltipStats(item,craftedItem,statList,combatStatus,craftableName,tooltip) {
+  const quality=ITEM_QUALITIES[craftedItem.quality],stats=craftableTooltipStats(item,craftedItem,quality);
+  statList.replaceChildren();
+  for(const stat of stats){const entry=node('div'),label=node('dt',null,stat.label),value=node('dd',null,stat.value);entry.append(label,value);statList.append(entry);}
+  const hasCombatStats=numeric(craftedItem.item_level)||numeric(craftedItem.required_level)||numeric(craftedItem.armor)||!!craftedItem.stats?.length;
+  combatStatus.hidden=hasCombatStats;
+  combatStatus.textContent=hasCombatStats?'':'Statistiche di combattimento non disponibili.';
+  if(quality){if(craftableName){craftableName.dataset.quality=craftedItem.quality;craftableName.style.color=quality.color;}tooltip.style.setProperty('--quality-color',quality.color);}
+}
 function playerGroups(data,mapping) {
   const assigned=new Set(); const groups=[];
   for (const player of mapping.players || []) {
@@ -287,11 +296,10 @@ function renderCraftables(data) {
    const craftedItem=item.crafted_item||{},displayName=craftedItem.name||item.name||`Recipe #${item.recipe_id}`,quality=ITEM_QUALITIES[craftedItem.quality];
    const tooltip=node('span','craftable-tooltip'),tooltipId=`craftable-tooltip-${++tooltipCount}`;
    tooltip.id=tooltipId;tooltip.setAttribute('role','tooltip');tooltip.append(node('strong','craftable-tooltip-title',displayName));
-   const stats=craftableTooltipStats(item,craftedItem,quality),statList=node('dl','craftable-tooltip-stats');
-   for(const stat of stats){const entry=node('div'),label=node('dt',null,stat.label),value=node('dd',null,stat.value);entry.append(label,value);statList.append(entry);}
-   if(statList.childElementCount)tooltip.append(statList);
-   const hasCombatStats=numeric(craftedItem.item_level)||numeric(craftedItem.required_level)||numeric(craftedItem.armor)||!!craftedItem.stats?.length;
-   if(!hasCombatStats)tooltip.append(node('small','craftable-tooltip-unavailable','Statistiche di combattimento non disponibili.'));
+   const statList=node('dl','craftable-tooltip-stats'),combatStatus=node('small','craftable-tooltip-unavailable');
+   combatStatus.setAttribute('role','status');combatStatus.setAttribute('aria-live','polite');
+   tooltip.append(statList,combatStatus);
+   renderCraftableTooltipStats(item,craftedItem,statList,combatStatus,null,tooltip);
    if(Array.isArray(item.reagents)&&item.reagents.length){
      const reagentList=node('ul','craftable-tooltip-reagents');
      for(const reagent of item.reagents){
