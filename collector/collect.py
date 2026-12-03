@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Collect a safe, minimal WoW Forever guild snapshot from Blizzard.
 
-The state file is operational data with a 30-day TTL and must not be committed.
+Personal observations have a 30-day maximum TTL; non-personal game definitions
+have a separate bounded retention policy. State must not be committed.
 Only the reduced public projection is written to the static site.
 """
 
@@ -385,10 +386,36 @@ def recipe_item_ids(payload: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def refresh_craftable_details(state, client, now, max_requests, requests):
+def metadata_policy(config=None):
+    """Existing caches are exclusively static-forever-eu / en_US definitions."""
+    config = config or {}
+    def bounded(key, default, low, high):
+        value = config.get(key, default)
+        return min(high, max(low, value)) if type(value) is int else default
+    return {
+        "refresh_days": bounded("metadata_refresh_days", 30, 1, 90),
+        "retry_seconds": bounded("metadata_failure_retry_seconds", 86400, 3600, 7 * 86400),
+        "retention_days": bounded("metadata_retention_days", 90, 1, 180),
+    }
+
+
+def metadata_due(entry, now, policy):
+    checked = parse_time(entry.get("checked_at"))
+    limit = policy["retry_seconds"] if entry.get("failed") else policy["refresh_days"] * 86400
+    return not checked or (now - checked).total_seconds() >= limit
+
+
+def metadata_failed(old, now):
+    # Upgrade legacy successful entries before advancing the attempted-at time.
+    observed = old.get("observed_at") or (old.get("checked_at") if not old.get("failed") else None)
+    return old | ({"observed_at": observed} if observed else {}) | {"checked_at": iso(now), "failed": True}
+
+
+def refresh_craftable_details(state, client, now, max_requests, requests, config=None):
     """Fetch cached recipe/item details as optional, bounded static-namespace requests."""
     if max_requests <= 0:
         return
+    policy = metadata_policy(config)
     recipe_cache = state.setdefault("craftable_recipe_details", {})
     item_cache = state.setdefault("craftable_item_details", {})
     recipe_ids = sorted({
@@ -406,14 +433,11 @@ def refresh_craftable_details(state, client, now, max_requests, requests):
         client.timeout = min(previous_timeout, 5)
 
     def stale(cache, identifier):
-        entry = cache.get(str(identifier), {})
-        checked = parse_time(entry.get("checked_at"))
-        age_limit = 86400 if entry.get("failed") else 30 * 86400
-        return not checked or (now - checked).total_seconds() >= age_limit
+        return metadata_due(cache.get(str(identifier), {}), now, policy)
 
     def get_optional(path, dataset, expected_id):
         nonlocal attempted, rate_limited
-        if attempted >= max_requests or time.monotonic() - started > 90:
+        if rate_limited or attempted >= max_requests or time.monotonic() - started > 90:
             return False, None
         attempted += 1
         try:
@@ -440,11 +464,21 @@ def refresh_craftable_details(state, client, now, max_requests, requests):
                 break
             old = recipe_cache.get(str(recipe_id), {})
             if data is None:
-                recipe_cache[str(recipe_id)] = old | {"checked_at": iso(now), "failed": True}
+                recipe_cache[str(recipe_id)] = metadata_failed(old, now)
                 if rate_limited or attempted >= max_requests or time.monotonic() - started > 90:
                     break
                 continue
-            recipe_cache[str(recipe_id)] = recipe_item_ids(data) | {"checked_at": iso(now), "failed": False}
+            fields = recipe_item_ids(data)
+            raw_reagents = data.get("reagents", data.get("crafting_reagents"))
+            complete = fields["crafted_item_id"] is not None and isinstance(raw_reagents, list) and len(fields["reagents"]) == len(raw_reagents)
+            if complete:
+                previous_names = {reagent.get("item_id"): reagent.get("name") for reagent in old.get("reagents", [])}
+                fields["reagents"] = [({"name": previous_names[reagent["item_id"]]} if previous_names.get(reagent["item_id"]) else {}) | reagent for reagent in fields["reagents"]]
+                base = old if old.get("crafted_item_id") == fields["crafted_item_id"] else {key: value for key, value in old.items() if key not in ("crafted_item_name", "crafted_item_quality")}
+                recipe_cache[str(recipe_id)] = base | {key: value for key, value in fields.items() if value is not None and (not isinstance(value, str) or value.strip())} | {"observed_at": iso(now), "checked_at": iso(now), "failed": False}
+            else:
+                recipe_cache[str(recipe_id)] = metadata_failed(old, now)
+                requests[-1].update(outcome="optional_unavailable", error="Incomplete recipe definition")
         item_ids = sorted({
             item_id
             for recipe_id in recipe_ids
@@ -463,17 +497,22 @@ def refresh_craftable_details(state, client, now, max_requests, requests):
                 break
             old = item_cache.get(str(item_id), {})
             if data is None:
-                item_cache[str(item_id)] = old | {"checked_at": iso(now), "failed": True}
+                item_cache[str(item_id)] = metadata_failed(old, now)
                 if rate_limited or attempted >= max_requests or time.monotonic() - started > 90:
                     break
                 continue
             quality = item_quality(data.get("quality"))
-            item_cache[str(item_id)] = {
-                **({"name": data["name"].strip()} if isinstance(data.get("name"), str) and data["name"].strip() else {}),
-                **({"quality": quality} if quality else {}),
-                "checked_at": iso(now),
-                "failed": False,
-            }
+            name = data.get("name")
+            if isinstance(name, str) and name.strip():
+                fields = {"name": name.strip(), **({"quality": quality} if quality else {})}
+                if quality:
+                    item_cache[str(item_id)] = old | fields | {"observed_at": iso(now), "checked_at": iso(now), "failed": False}
+                else:
+                    item_cache[str(item_id)] = metadata_failed(old, now) | fields
+                    requests[-1].update(outcome="optional_unavailable", error="Incomplete item definition")
+            else:
+                item_cache[str(item_id)] = metadata_failed(old, now)
+                requests[-1].update(outcome="optional_unavailable", error="Incomplete item definition")
     finally:
         if previous_timeout is not None:
             client.timeout = previous_timeout
@@ -646,8 +685,9 @@ def valid_item_icon(value: Any) -> bool:
     return isinstance(value, str) and bool(re.fullmatch(r'https://render\.worldofwarcraft\.com/forever-eu/icons/56/[0-9]+\.jpg', value))
 
 
-def refresh_item_media(state, client, now, max_requests, requests):
+def refresh_item_media(state, client, now, max_requests, requests, config=None):
     """Optional shared item cache: bounded work during collection, never per page view."""
+    policy = metadata_policy(config)
     cache = state.setdefault('item_media', {})
     ids = sorted({item['item_id'] for m in state['members'].values() for item in m.get('equipment', [])})
     started, attempted = time.monotonic(), 0
@@ -657,8 +697,7 @@ def refresh_item_media(state, client, now, max_requests, requests):
     try:
         for item_id in ids:
             old = cache.get(str(item_id), {})
-            checked = parse_time(old.get('checked_at'))
-            if checked and (now - checked).total_seconds() < (86400 if old.get('failed') else 7 * 86400):
+            if not metadata_due(old, now, policy):
                 continue
             if attempted >= max_requests or time.monotonic() - started > 90:
                 break
@@ -673,7 +712,7 @@ def refresh_item_media(state, client, now, max_requests, requests):
             assets = data.get('assets')
             url = next((a.get('value') for a in assets if isinstance(a, dict) and a.get('key') == 'icon' and valid_item_icon(a.get('value'))), None) if isinstance(assets, list) else None
             valid = response.ok and data.get('id') == item_id and url is not None
-            cache[str(item_id)] = ({'url': url, 'observed_at': iso(now)} if valid else old) | {'checked_at': iso(now), 'failed': not valid}
+            cache[str(item_id)] = ({'url': url, 'observed_at': iso(now), 'checked_at': iso(now), 'failed': False} if valid else metadata_failed(old, now))
             requests.append({'slug': None, 'dataset': 'item_media', 'endpoint': path, 'http_status': response.status or None,
                              'outcome': 'ok' if valid else 'optional_unavailable',
                              'error': None if valid else 'Item icon unavailable', 'observed_at': iso(now)})
@@ -684,13 +723,30 @@ def refresh_item_media(state, client, now, max_requests, requests):
             client.timeout = previous_timeout
 
 
-def prune_state(state: dict[str, Any], now: datetime, retention_days: int) -> None:
+def prune_state(state: dict[str, Any], now: datetime, retention_days: int, metadata_retention_days: int = 90) -> None:
     cutoff = now - timedelta(days=retention_days)
-    state['item_media'] = {key: value for key, value in state.get('item_media', {}).items()
-                           if (parse_time(value.get('observed_at') or value.get('checked_at')) or cutoff) >= cutoff}
-    for cache_name in ('craftable_recipe_details', 'craftable_item_details'):
-        state[cache_name] = {key: value for key, value in state.get(cache_name, {}).items()
-                             if (parse_time(value.get('checked_at')) or cutoff) >= cutoff}
+    static_cutoff = now - timedelta(days=metadata_retention_days)
+    # Explicit allowlists prevent personal observations or ownership entering the
+    # longer-lived caches. A failed retry never extends a valid definition's TTL.
+    static_fields = {
+        "item_media": {"url", "observed_at", "checked_at", "failed"},
+        "craftable_item_details": {"name", "quality", "observed_at", "checked_at", "failed"},
+        "craftable_recipe_details": {"crafted_item_id", "crafted_item_name", "crafted_item_quality", "reagents", "observed_at", "checked_at", "failed"},
+    }
+    for cache_name, allowed in static_fields.items():
+        cleaned = {}
+        for key, value in state.get(cache_name, {}).items():
+            if not str(key).isdigit() or not isinstance(value, dict):
+                continue
+            stamp = parse_time(value.get("observed_at") or value.get("checked_at"))
+            if not stamp or stamp < static_cutoff:
+                continue
+            entry = {field: value[field] for field in allowed if field in value}
+            if "reagents" in entry:
+                entry["reagents"] = [{field: reagent[field] for field in ("item_id", "name", "quantity") if field in reagent}
+                                      for reagent in entry["reagents"] if isinstance(reagent, dict)]
+            cleaned[str(key)] = entry
+        state[cache_name] = cleaned
     state["events"] = [
         event for event in state["events"]
         if (parse_time(event.get("observed_at")) or cutoff) >= cutoff
@@ -842,7 +898,7 @@ def collect(
         status = "blocked"
         message = "Credenziali Blizzard non configurate: nessun dato reale è stato pubblicato."
         state["scans"].append({"timestamp": observed_at, "source": SOURCE, "status": status})
-        prune_state(state, now, config["retention_days"])
+        prune_state(state, now, config["retention_days"], metadata_policy(config)["retention_days"])
         return state, public_projection(state, config, now, status, message)
 
     try:
@@ -856,7 +912,7 @@ def collect(
                           "http_status": error.code if isinstance(error, urllib.error.HTTPError) else None,
                           "outcome": "failed", "error": "Authentication request failed",
                           "observed_at": observed_at}]})
-        prune_state(state, now, config["retention_days"])
+        prune_state(state, now, config["retention_days"], metadata_policy(config)["retention_days"])
         return state, public_projection(state, config, now, status, message)
 
     namespace = config["namespace"]
@@ -867,7 +923,7 @@ def collect(
         message = f"Roster non disponibile ({roster.error}); conservati gli ultimi dati validi."
         state["scans"].append({"timestamp": observed_at, "source": SOURCE, "status": status,
                                "requests": requests})
-        prune_state(state, now, config["retention_days"])
+        prune_state(state, now, config["retention_days"], metadata_policy(config)["retention_days"])
         return state, public_projection(state, config, now, status, message)
 
     roster_data = roster_members(roster.data)
@@ -917,16 +973,16 @@ def collect(
             message = "Scansione parziale: aggiornati solo i campi validi; gli altri sono stati conservati."
 
     if roster_data and config.get('item_media_max_requests', 0):
-        refresh_item_media(state, client, now, config['item_media_max_requests'], requests)
+        refresh_item_media(state, client, now, config['item_media_max_requests'], requests, config)
     if roster_data:
         detail_limit = config.get("craftable_details_max_requests", 256)
         if type(detail_limit) is int and detail_limit > 0:
-            refresh_craftable_details(state, client, now, detail_limit, requests)
+            refresh_craftable_details(state, client, now, detail_limit, requests, config)
     state["scans"].append(
         {"timestamp": observed_at, "source": SOURCE, "status": status,
          "members_received": len(roster_data), "requests": requests}
     )
-    prune_state(state, now, config["retention_days"])
+    prune_state(state, now, config["retention_days"], metadata_policy(config)["retention_days"])
     return state, public_projection(state, config, now, status, message)
 
 

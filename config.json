@@ -11,5 +11,8 @@
   "event_days": 7,
   "request_timeout_seconds": 20,
   "roster_partial_ratio": 0.75,
-  "item_media_max_requests": 256
+  "item_media_max_requests": 256,
+  "metadata_refresh_days": 30,
+  "metadata_failure_retry_seconds": 86400,
+  "metadata_retention_days": 90
 }

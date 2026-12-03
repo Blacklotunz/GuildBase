@@ -74,12 +74,14 @@ class CollectorTests(unittest.TestCase):
         refresh_item_media(state, client, NOW + timedelta(days=1), 10, diagnostics)
         self.assertEqual(client.calls, 1)
         client.fail = True
-        refresh_item_media(state, client, NOW + timedelta(days=8), 10, diagnostics)
+        refresh_item_media(state, client, NOW + timedelta(days=31), 10, diagnostics)
         self.assertEqual(state['item_media']['1']['url'], url)
         self.assertEqual(state['item_media']['1']['observed_at'], original)
         self.assertEqual(diagnostics[-1]['outcome'], 'optional_unavailable')
         self.assertNotIn('Authorization', str(diagnostics))
         prune_state(state, NOW + timedelta(days=31), 30)
+        self.assertIn('1', state['item_media'])
+        prune_state(state, NOW + timedelta(days=91), 30)
         self.assertNotIn('1', state['item_media'])
 
     def test_optional_profile_fields_do_not_infer_xp_or_specialization(self):
