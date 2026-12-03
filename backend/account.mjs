@@ -1,4 +1,3 @@
-import ProposalLimits from './proposals.mjs';
 // Battle.net is the identity authority. GuildBase sessions are first-party,
 // opaque HttpOnly cookies; Blizzard tokens never enter frontend responses.
 const ISSUER='https://oauth.battle.net';
@@ -116,7 +115,7 @@ async function me(env,actor,now){
  const ownership=await env.DB.prepare('SELECT outcome,endpoint,http_status,observed_at,last_valid_at,character_count,guild_count,message FROM ownership_status WHERE account_id=?').bind(actor.account_id).first();
  if(ownership?.last_valid_at&&Date.parse(ownership.last_valid_at)<=now.getTime()-DAY){ownership.outcome='expired';ownership.message='La verifica della proprietà è scaduta. Ricollega Battle.net prima di prenotare.';}
  const conflicts=(await env.DB.prepare(`SELECT o.character_id FROM ownership_proofs o JOIN participant_characters p ON p.character_id=o.character_id WHERE o.account_id=? AND o.active=1 AND o.expires_at>? AND p.participant_id<>?`).bind(actor.account_id,now.toISOString(),actor.id).all()).results.map(r=>r.character_id);
- return {id:actor.id,account_id:actor.account_id,nickname:actor.nickname,display_name:actor.display_name,subject:actor.subject,organizer:!!actor.organizer,character_ids:ids,csrf_token:actor.csrf_token,session_expires_at:actor.expires_at,preferences:{ids:selected,mainId:selected.includes(preferences?.main_id)?preferences.main_id:null,dismissed:!!preferences?.dismissed,version:preferences?.version||0},ownership,association_conflicts:conflicts,proposal_quota:await ProposalLimits.usage(env,actor.id,now),bootstrap_available:env.ORGANIZERS_ENABLED==='true'&&!!env.ORGANIZER_KEY&&!await env.DB.prepare("SELECT 1 FROM account_settings WHERE key='organizer_bootstrapped'").first()};
+ return {id:actor.id,account_id:actor.account_id,nickname:actor.nickname,display_name:actor.display_name,subject:actor.subject,organizer:!!actor.organizer,character_ids:ids,csrf_token:actor.csrf_token,session_expires_at:actor.expires_at,preferences:{ids:selected,mainId:selected.includes(preferences?.main_id)?preferences.main_id:null,dismissed:!!preferences?.dismissed,version:preferences?.version||0},ownership,association_conflicts:conflicts,bootstrap_available:env.ORGANIZERS_ENABLED==='true'&&!!env.ORGANIZER_KEY&&!await env.DB.prepare("SELECT 1 FROM account_settings WHERE key='organizer_bootstrapped'").first()};
 }
 async function login(request,env,now){
  if(!configured(env))return reply({error:'Accesso Battle.net non ancora configurato.'},503);

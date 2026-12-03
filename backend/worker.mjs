@@ -1,7 +1,6 @@
 import {agendaSlots,bookingCutoff} from './calendar.mjs';
 import {organizerPage} from './organizer.mjs';
 import Accounts from './account.mjs';
-import ProposalLimits from './proposals.mjs';
 import Auction from './auction.mjs';
 import Telegram from './telegram.mjs';
 const DAY=86400000;
@@ -49,7 +48,7 @@ async function snapshot(env,now) {
   const overrides=(await env.DB.prepare('SELECT character_id,dungeon_id,updated_at FROM completion_overrides').all()).results;
   // Only public roster IDs to suppress in presentation; no account IDs or associations leave D1.
   const hidden=(await env.DB.prepare('SELECT c.character_id FROM participant_characters c JOIN accounts a ON a.participant_id=c.participant_id JOIN account_preferences p ON p.account_id=a.id WHERE a.disabled_at IS NULL AND p.main_id IS NOT NULL AND p.main_id<>c.character_id AND EXISTS (SELECT 1 FROM participant_characters selected WHERE selected.participant_id=a.participant_id AND selected.character_id=p.main_id)').all()).results.map(r=>r.character_id);
-  return {hidden_character_ids:hidden,server_time:now.toISOString(),timezone:'Europe/Rome',retention_days:30,slots:agendaSlots(now),groups:groups.map(g=>({...g,participants:reservations.filter(r=>r.slot===g.slot)})),manual_completions:completions,completion_overrides:overrides,proposal_policy:ProposalLimits.policy(env)};
+  return {hidden_character_ids:hidden,server_time:now.toISOString(),timezone:'Europe/Rome',retention_days:30,slots:agendaSlots(now),groups:groups.map(g=>({...g,participants:reservations.filter(r=>r.slot===g.slot)})),manual_completions:completions,completion_overrides:overrides};
 }
 async function authorize(request,env,admin=false,now=new Date()) {
   const account=await Accounts.session(request,env,now);
@@ -81,7 +80,6 @@ async function applyCommand(env,actor,body,path,now,makeStatements) {
   add(`INSERT INTO commands(participant_id,request_id,body_hash,created_at) SELECT ?,?,?,? WHERE ${once}`,[actor.id,body.request_id,digest,now.toISOString(),actor.id,body.request_id]);
   add('DELETE FROM _checks');
   try{await env.DB.batch(statements);}catch(_){
-    if(path==='/propose'){const usage=await ProposalLimits.usage(env,actor.id,now);if(!usage.remaining)fail(429,`Limite raggiunto: ${usage.limit} proposte questa settimana. Il conteggio riparte lunedì alle 00:00 Europe/Rome. Le proposte annullate contano comunque.`);}
     fail(409,'Il gruppo è cambiato, il posto non è più libero o il personaggio non è associato al tuo account. Aggiorna e riprova.');
   }
 }
@@ -180,7 +178,6 @@ export async function handle(request,env,now=new Date()) {
       const {guard,mutate}=statements;
       if(path==='/propose'){
         const slot=agendaSlots(now).find(s=>s.slot===body.slot);if(!slot||slot.starts_at<=now.toISOString())fail(400,'Scegli una partenza futura tra i 14 orari disponibili.');
-        const quota=ProposalLimits.condition(env,actor.id,now);guard(quota.sql,quota.values);
         guard('NOT EXISTS (SELECT 1 FROM groups WHERE slot=? AND cancelled=0)',[body.slot]);
         mutate(`INSERT INTO groups(slot,starts_at,dungeon_id,creator_id,revision,cancelled,updated_at) SELECT ?,?,?,?,1,0,? WHERE $ONCE ON CONFLICT(slot) DO UPDATE SET dungeon_id=excluded.dungeon_id,creator_id=excluded.creator_id,revision=groups.revision+1,cancelled=0,updated_at=excluded.updated_at`,[body.slot,slot.starts_at,body.dungeon_id,actor.id,now.toISOString()]);
         if(body.character_id){
