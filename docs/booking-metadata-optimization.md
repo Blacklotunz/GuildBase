@@ -13,7 +13,7 @@ The account test creates ten proposals with the same account, including simultan
 Ownership, CSRF, capacity, unique seats, atomic commands/outbox, revision checks, reconfirmation and all F01-F07 Telegram protections remain tested.
 Fourteen daily 21:00/23:00 Rome departures and the exclusive departure-plus-one-hour expiry remain unchanged, including DST and midnight replacement.
 
-Initial account loading still checks the real session. Absolute expiry is checked by the existing calendar timer and on return to a visible tab; an API 401 clears personal state immediately.
+Initial account loading still checks the real session. The final targeted review adds a dedicated absolute-expiry timer, visibility/operation checks and response-generation fencing; an API 401 clears rendered personal state before body parsing. See [the review findings and regressions](session-expiry-review.md).
 Logout, account switching and expiry discard in-memory auction state. Initial/reload session calls, account preference writes and server authorization remain authoritative.
 
 ## Acquisition audit
@@ -67,7 +67,7 @@ Provider source timestamps, stale quotes, timeout recovery, market 18 / Blizzard
 
 ## Measurements
 
-All comparisons use identical local fixtures and Edge, never synthetic production writes. Timings are one-pass observations, not latency guarantees or production forecasts.
+The measurements below were captured at `1a9a363`, before the targeted session-expiry follow-up. All comparisons use identical local fixtures and Edge, never synthetic production writes. Timings are one-pass observations, not latency guarantees or production forecasts.
 HTTP body bytes below are uncompressed fixture payloads, excluding headers/TLS. Cold timing includes browser initialization/network-idle waits.
 
 ### Cache-enabled public browser, phone width 390
@@ -127,7 +127,7 @@ Read-only production checks during this review: app.js 200, 90,350 bytes, 194 ms
 
 ## Verification and reproduction
 
-- 75 Python tests and 110 JavaScript tests pass, including all retained Telegram audit regressions, capacity/concurrent booking tests and more-than-six proposal creation.
+- 75 Python tests and 111 JavaScript tests pass after the targeted session review, including all retained Telegram audit regressions, capacity/concurrent booking tests and more-than-six proposal creation.
 - Public browser acceptance passes at 320/390/1440 pixels in both themes, including recipe/crafter/reagent search, preference reload, class gradients, partial freshness and Skyborne fallback.
 - Isolated HTTPS channel acceptance passes with denied consent, two accounts, cross-device preferences, blocked third-party cookies, bookings, reconfirmation, shared Telegram message updates, grace/expiry/rollover, auction timeout/failure recovery, favorites and logout-all.
 - New normal-run browser checks verify no quota session call after agenda refresh, rapid Smazzi revisit without another favorites request, local expiry clearing and API-401 clearing.

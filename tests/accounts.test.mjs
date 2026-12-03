@@ -139,3 +139,19 @@ test('more than six proposals preserve audit, idempotency, slot uniqueness and c
  const agenda=await(await s.call('/agenda')).json();assert.ok(!('proposal_policy' in agenda));
  }finally{s.close()}
 });
+
+test('expired sessions cannot write bookings or preferences; uncertain commands replay once after fresh login',async()=>{
+ const s=setup();try{const a=await s.login(),slot=agendaSlots(NOW).find(x=>x.starts_at>NOW.toISOString()).slot;
+ const command={request_id:crypto.randomUUID(),slot,dungeon_id:'a',character_id:'101',role:'tank'};
+ // Simulate an accepted transaction whose response never reached the browser.
+ assert.equal((await s.post('/propose',a,command)).status,200);
+ await s.env.DB.prepare('UPDATE account_sessions SET expires_at=? WHERE account_id=?').bind(new Date(NOW.getTime()-1).toISOString(),a.me.account_id).run();
+ assert.equal((await s.post('/account/preferences',a,{ids:['101'],mainId:'101',dismissed:true,version:0})).status,401);
+ assert.equal((await s.post('/reserve',a,{request_id:crypto.randomUUID(),slot,character_id:'101',role:'healer',revision:1})).status,401);
+ assert.equal((await s.env.DB.prepare('SELECT seat FROM reservations WHERE slot=?').bind(slot).first()).seat,0);
+ const fresh=await s.login();assert.equal(fresh.me.account_id,a.me.account_id);assert.deepEqual(fresh.me.preferences,a.me.preferences);
+ assert.equal((await s.post('/propose',fresh,command)).status,200);
+ assert.equal((await s.env.DB.prepare("SELECT COUNT(*) AS n FROM audit WHERE action='/propose'").first()).n,1);
+ assert.equal((await s.env.DB.prepare('SELECT COUNT(*) AS n FROM reservations WHERE slot=?').bind(slot).first()).n,1);
+ }finally{s.close()}
+});

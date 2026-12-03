@@ -347,24 +347,24 @@ function renderAuction(){
  pumpAuctionIcons();
 }
 async function openAuction(){if(!ACCOUNT_MODE||!shared.me){renderAuction();return;}if(auction.owner!==shared.me.account_id){resetAuction();auction.owner=shared.me.account_id;}if(auction.loadedAt&&Date.now()-auction.loadedAt<60000){renderAuction();return;}await refreshAuction();}
-async function refreshAuction(){if(auction.loading)return;await loadAuctionFavorites();if(auction.hasSearch&&auction.query&&!auction.searching)await searchAuction(auction.query,++auction.sequence);}
+async function refreshAuction(){if(auction.loading)return;const generation=accountGeneration;await loadAuctionFavorites();if(generation!==accountGeneration)return;if(auction.hasSearch&&auction.query&&!auction.searching)await searchAuction(auction.query,++auction.sequence);}
 async function loadAuctionFavorites(){
- if(auction.loading||!shared.me||!ACCOUNT_MODE)return;const owner=shared.me.account_id,version=auction.favoriteVersion;auction.loading=true;auction.error='';renderAuction();
- try{const data=await auctionApi('/auction/favorites');if(!validAuctionPayload(data))throw Error('Risposta Smazzi non valida. Riprova.');if(shared.me?.account_id!==owner||version!==auction.favoriteVersion)return;auction.ids=data.favorite_ids;auction.favorites=data.items;auction.loadedAt=Date.now();auction.favoriteError='';}
- catch(error){if(shared.me?.account_id===owner){auction.favorites=retainedAuctionQuotes(auction.favorites);auction.error=error.message;}}
- finally{if(shared.me?.account_id===owner){auction.loading=false;renderAuction();}}
+ if(auction.loading||!shared.me||!ACCOUNT_MODE)return;const owner=shared.me.account_id,generation=accountGeneration,version=auction.favoriteVersion;auction.loading=true;auction.error='';renderAuction();
+ try{const data=await auctionApi('/auction/favorites');if(!validAuctionPayload(data))throw Error('Risposta Smazzi non valida. Riprova.');if((shared.me?.account_id!==owner||generation!==accountGeneration)||version!==auction.favoriteVersion)return;auction.ids=data.favorite_ids;auction.favorites=data.items;auction.loadedAt=Date.now();auction.favoriteError='';}
+ catch(error){if((shared.me?.account_id===owner&&generation===accountGeneration)){auction.favorites=retainedAuctionQuotes(auction.favorites);auction.error=error.message;}}
+ finally{if((shared.me?.account_id===owner&&generation===accountGeneration)){auction.loading=false;renderAuction();}}
 }
 async function searchAuction(q,sequence){
- const owner=shared.me?.account_id;if(!owner||!ACCOUNT_MODE)return;
+ const owner=shared.me?.account_id,generation=accountGeneration;if(!owner||!ACCOUNT_MODE)return;
  auction.searchController?.abort();const controller=new AbortController();auction.searchController=controller;const version=auction.favoriteVersion;auction.results=retainedAuctionQuotes(auction.results,auction.query);auction.searching=true;auction.hasSearch=true;auction.query=q;auction.searchStatus='Ricerca in corso…';renderAuction();
- try{const data=await auctionApi('/auction/search?q='+encodeURIComponent(q),null,controller);if(!validAuctionPayload(data))throw Error('Risposta Smazzi non valida. Riprova.');if(sequence!==auction.sequence||shared.me?.account_id!==owner)return;if(version===auction.favoriteVersion)auction.ids=data.favorite_ids;auction.results=data.search_unavailable&&!data.items.length?auction.results:data.items;
+ try{const data=await auctionApi('/auction/search?q='+encodeURIComponent(q),null,controller);if(!validAuctionPayload(data))throw Error('Risposta Smazzi non valida. Riprova.');if(sequence!==auction.sequence||(shared.me?.account_id!==owner||generation!==accountGeneration))return;if(version===auction.favoriteVersion)auction.ids=data.favorite_ids;auction.results=data.search_unavailable&&!data.items.length?auction.results:data.items;
   if(data.search_unavailable)auction.searchStatus='Ricerca temporaneamente non disponibile. Riprova tra poco.';
   else if(!data.items.length)auction.searchStatus='Nessun oggetto corrisponde alla ricerca.';
   else if(data.items.some(m=>m.lookup_failed))auction.searchStatus='Aggiornamento della fonte non riuscito. Gli eventuali prezzi noti restano visibili.';
   else auction.searchStatus=data.items.length===1?'Un oggetto trovato.':data.items.length+' oggetti trovati (massimo 10).';
   const current=new Map(data.items.map(m=>[m.id,m]));auction.favorites=auction.favorites.map(m=>current.get(m.id)||m);
- }catch(error){if(sequence!==auction.sequence||shared.me?.account_id!==owner)return;auction.searchStatus=error.message+(auction.results.length?' Ultimi risultati noti conservati.':'');}
- finally{if(sequence===auction.sequence&&shared.me?.account_id===owner){auction.searching=false;auction.searchController=null;renderAuction();}}
+ }catch(error){if(sequence!==auction.sequence||(shared.me?.account_id!==owner||generation!==accountGeneration))return;auction.searchStatus=error.message+(auction.results.length?' Ultimi risultati noti conservati.':'');}
+ finally{if(sequence===auction.sequence&&(shared.me?.account_id===owner&&generation===accountGeneration)){auction.searching=false;auction.searchController=null;renderAuction();}}
 }
 function submitAuctionSearch(event){
  event.preventDefault();const input=$('#auction-search'),q=input.value.trim();
@@ -373,12 +373,12 @@ function submitAuctionSearch(event){
  if(matchMedia('(max-width:700px)').matches){input.blur();$('#auction-search-form').scrollIntoView({block:'start'});}
 }
 async function saveAuctionFavorite(item,saved){
- if(auction.pending.has(item.id))return;const owner=shared.me?.account_id;auction.pending.add(item.id);auction.favoriteError='';renderAuction();
- try{const data=await auctionApi('/auction/favorites',{item_id:item.id,saved});if(shared.me?.account_id!==owner)return;if(!Array.isArray(data.favorite_ids))throw Error('Risposta del servizio non valida.');
+ if(auction.pending.has(item.id))return;const owner=shared.me?.account_id,generation=accountGeneration;auction.pending.add(item.id);auction.favoriteError='';renderAuction();
+ try{const data=await auctionApi('/auction/favorites',{item_id:item.id,saved});if((shared.me?.account_id!==owner||generation!==accountGeneration))return;if(!Array.isArray(data.favorite_ids))throw Error('Risposta del servizio non valida.');
   auction.favoriteVersion++;const isSaved=data.favorite_ids.includes(item.id),ids=new Set(auction.ids);if(isSaved)ids.add(item.id);else ids.delete(item.id);auction.ids=[...ids];
   if(isSaved&&!auction.favorites.some(m=>m.id===item.id))auction.favorites.push(item);if(!isSaved)auction.favorites=auction.favorites.filter(m=>m.id!==item.id);
- }catch(error){if(shared.me?.account_id===owner){auction.favoriteErrorId=item.id;auction.favoriteError='Modifica dei preferiti non confermata. '+error.message+' Ricarica i preferiti prima di riprovare.';}}
- finally{auction.pending.delete(item.id);const restore=document.activeElement===document.body;renderAuction();if(restore&&shared.me?.account_id===owner)(document.querySelector('[data-auction-toggle="'+item.id+'"]')||$('#auction-refresh')).focus({preventScroll:true});}
+ }catch(error){if((shared.me?.account_id===owner&&generation===accountGeneration)){auction.favoriteErrorId=item.id;auction.favoriteError='Modifica dei preferiti non confermata. '+error.message+' Ricarica i preferiti prima di riprovare.';}}
+ finally{if(generation===accountGeneration)auction.pending.delete(item.id);const restore=document.activeElement===document.body;renderAuction();if(restore&&(shared.me?.account_id===owner&&generation===accountGeneration))(document.querySelector('[data-auction-toggle="'+item.id+'"]')||$('#auction-refresh')).focus({preventScroll:true});}
 }
 
 function recommendedDungeons(catalog,main,manual=[],overrides=[]){return filterDungeons(catalog,main,manual,{},overrides);}
@@ -417,17 +417,45 @@ function ownSelected(){const m=personalMain(state.data,state.selection);return m
 function dungeonById(id){return shared.catalog?.dungeons.find(d=>d.id===id);}
 function characterName(id){return state.data.members.find(m=>String(m.id)===id)?.name||"Personaggio non più nel roster";}
 function saveInvite(value){try{if(value)sessionStorage.setItem(INVITE_KEY,value);else sessionStorage.removeItem(INVITE_KEY);}catch(_){} }
+let accountGeneration=0,accountExpiryTimer;
+function sessionChangedError(){return Error("Sessione scaduta o cambiata. Accedi e aggiorna i gruppi o i preferiti: verifica l'esito delle operazioni già inviate prima di riprovare.");}
+function scheduleAccountExpiry(){
+  clearTimeout(accountExpiryTimer);
+  if(!ACCOUNT_MODE||!shared.me)return;
+  const delay=Date.parse(shared.me.session_expires_at)-Date.now();
+  accountExpiryTimer=setTimeout(()=>{expireAccountSession();if(shared.me)scheduleAccountExpiry();},Math.max(0,Math.min(Number.isFinite(delay)?delay:0,2147483647)));
+}
+function acceptAccount(me,generation=accountGeneration){
+  if(generation!==accountGeneration)throw sessionChangedError();
+  if(me&&(!Number.isFinite(Date.parse(me.session_expires_at))||Date.parse(me.session_expires_at)<=Date.now())){expireAccountSession(true);throw sessionChangedError();}
+  if(shared.me?.account_id!==me?.account_id||shared.me?.csrf_token!==me?.csrf_token)accountGeneration++;
+  shared.me=me;scheduleAccountExpiry();
+}
 function expireAccountSession(force=false){
   if(!ACCOUNT_MODE||!shared.me||(!force&&Date.now()<Date.parse(shared.me.session_expires_at)))return;
-  shared.me=null;resetAuction();state.selection={ids:[],mainId:null,dismissed:true};shared.pending.clear();
-  renderHeader();renderHome();renderPersonal();renderAccount();renderCalendar();
+  accountGeneration++;clearTimeout(accountExpiryTimer);shared.me=null;resetAuction();state.selection={ids:[],mainId:null,dismissed:true};
+  // Retain ambiguous command IDs in memory, keyed by account, for safe recovery.
+  // Never resend automatically; the committed agenda must be checked after login.
+  if(shared.pending.size)shared.error=sessionChangedError().message;
+  state.editorOpen=false;state.personalDetails=false;state.draftMainTouched=false;state.preferenceError='';
+  $('#selection-options').replaceChildren();$('#main-choice').replaceChildren();
+  for(const id of ['shared-dialog','character-dialog'])if($('#'+id).open)$('#'+id).close();
+  $('#shared-content').replaceChildren();$('#dialog-content').replaceChildren();$('#shared-message').textContent='';
+  proposalTarget.sequence++;proposalTarget.data=null;proposalTarget.loading=false;proposalTarget.error='';
+  renderHeader();renderHome();renderPersonal();renderAccount();renderCalendar();renderDungeons();renderAuction();
+  $('#account-message').textContent=sessionChangedError().message;
 }
 async function api(path,body,credential=shared.credential,signal){
   if(!shared.url)throw Error("Servizio condiviso non configurato. Nessuna prenotazione è stata salvata.");
+  expireAccountSession();const generation=accountGeneration,owner=shared.me?.account_id,authenticated=ACCOUNT_MODE&&!['/agenda','/account/session'].includes(path);
+  if(authenticated&&!owner)throw sessionChangedError();
   let response;
   try{response=await fetch(shared.url+path,{method:body?"POST":"GET",credentials:'same-origin',headers:{...(body?{"Content-Type":"application/json"}:{}),...(ACCOUNT_MODE&&body&&shared.me?{'X-GuildBase-CSRF':shared.me.csrf_token}:{}),...(credential&&shared.authMode!=='battlenet'?{Authorization:"Bearer "+credential}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:"no-store",signal:signal||AbortSignal.timeout(path.startsWith('/auction/')?45000:15000)});}catch(_){if(path.startsWith('/auction/'))throw Error("Servizio Smazzi temporaneamente non disponibile.");throw Error("Servizio condiviso non raggiungibile. Esito non verificato: aggiorna i gruppi o riprova la stessa operazione.");}
+  // Invalidate before reading a possibly malformed or stalled 401 body. A late
+  // response from a previous login must not sign out a newer session.
+  if(response.status===401){if(generation===accountGeneration)expireAccountSession(true);throw sessionChangedError();}
   let data;try{data=await response.json();}catch(_){throw Error("Risposta del servizio non valida. Nessuna conferma ricevuta.");}
-  if(response.status===401)expireAccountSession(true);
+  if(ACCOUNT_MODE){expireAccountSession();if(generation!==accountGeneration||(authenticated&&shared.me?.account_id!==owner))throw sessionChangedError();}
   if(!response.ok)throw Error(data.error||`Operazione non riuscita (HTTP ${response.status}).`);
   return data;
 }
@@ -442,11 +470,11 @@ async function refreshAgenda(){
   finally{shared.busy=false;$("#refresh-agenda").disabled=false;renderCalendar();if(state.route==='dungeons')renderDungeons();if(state.route==='calendar'&&requestedProposal())loadProposalTarget(true);scheduleCalendar();}
 }
 async function mutateShared(path,body,button,feedback=$("#shared-message")){
-  if(shared.busy)return false;
-  const key=JSON.stringify([path,body]);let command=shared.pending.get(key);
+  expireAccountSession();if(shared.busy||ACCOUNT_MODE&&!shared.me)return false;
+  const generation=accountGeneration,key=JSON.stringify([shared.me?.account_id||shared.me?.id,path,body]);let command=shared.pending.get(key);
   if(!command){command={...body,request_id:crypto.randomUUID()};shared.pending.set(key,command);}
   shared.busy=true;button.disabled=true;feedback.textContent="Salvataggio condiviso in corso…";sharedStatus();
-  try{shared.snapshot=await api(path,command);shared.pending.delete(key);shared.error="";if(path==='/completion'){dungeonView.notice=body.completed===null?'Rilevamento automatico ripristinato. Elenco aggiornato.':body.completed?'Completamento confermato. Elenco aggiornato.':'Conferma rimossa. Completamento escluso manualmente. Elenco aggiornato.';delete dungeonView.errors[body.dungeon_id];}if($("#shared-dialog").open)$("#shared-dialog").close();return true;}
+  try{const snapshot=await api(path,command);if(ACCOUNT_MODE&&generation!==accountGeneration)throw sessionChangedError();shared.snapshot=snapshot;shared.pending.delete(key);shared.error="";if(path==='/completion'){dungeonView.notice=body.completed===null?'Rilevamento automatico ripristinato. Elenco aggiornato.':body.completed?'Completamento confermato. Elenco aggiornato.':'Conferma rimossa. Completamento escluso manualmente. Elenco aggiornato.';delete dungeonView.errors[body.dungeon_id];}if($("#shared-dialog").open)$("#shared-dialog").close();return true;}
   catch(error){shared.error=error.message;feedback.textContent=error.message;if(path==='/completion')dungeonView.errors[body.dungeon_id]=error.message;return false;}
   finally{shared.busy=false;button.disabled=false;renderCalendar();if(requestedProposal())loadProposalTarget(true);if(path==='/completion')renderDungeons();}
 }
@@ -502,19 +530,19 @@ async function persistPersonal(next){
   state.preferenceError='';
   if(ACCOUNT_MODE){
     if(!shared.me){navigate('account');return false;}
-    try{shared.me=await api('/account/preferences',{...next,version:shared.me.preferences.version});state.selection={...shared.me.preferences};return true;}
+    const generation=accountGeneration;try{const current=await api('/account/preferences',{...next,version:shared.me.preferences.version});acceptAccount(current,generation);state.selection={...shared.me.preferences};return true;}
     catch(error){state.preferenceError=error.message;renderPersonal();return false;}
   }
   state.selection=next;state.storageError=!saveSelection(next);return true;
 }
 async function accountAction(path,body,button){
-  button.disabled=true;$('#account-message').textContent='Operazione in corso…';
-  try{await api(path,body);shared.me=await api('/account/me');state.selection={...shared.me.preferences};renderAccount();renderPersonal();renderHome();$('#account-message').textContent='Operazione completata.';}
+  const generation=accountGeneration;button.disabled=true;$('#account-message').textContent='Operazione in corso…';
+  try{await api(path,body);if(generation!==accountGeneration)throw sessionChangedError();const current=await api('/account/me');acceptAccount(current,generation);state.selection={...shared.me.preferences};renderAccount();renderPersonal();renderHome();$('#account-message').textContent='Operazione completata.';}
   catch(error){$('#account-message').textContent=error.message;}
   finally{button.disabled=false;}
 }
 async function logoutAccount(all=false,feedback='#account-message'){
-  try{await api(all?'/account/logout-all':'/auth/logout',{});shared.me=null;resetAuction();state.selection={ids:[],mainId:null,dismissed:true};shared.pending.clear();renderHome();renderPersonal();renderCalendar();renderAccount();renderHeader();navigate('account');}
+  const generation=accountGeneration;try{await api(all?'/account/logout-all':'/auth/logout',{});if(generation!==accountGeneration)throw sessionChangedError();expireAccountSession(true);shared.pending.clear();$('#account-message').textContent='';navigate('account');}
   catch(error){$(feedback).textContent=error.message;}
 }
 function renderAccount(){
@@ -603,7 +631,7 @@ function publicJSON(url){
 async function startShared(){
   try{const [catalog,config]=await Promise.all([publicJSON(DATA_ROOT+'data/dungeons.json'),publicJSON('service.json')]);if(catalog.version!==1||!Array.isArray(catalog.dungeons))throw Error();shared.catalog=catalog;shared.authMode=ACCOUNT_MODE?'battlenet':config.auth_mode||'legacy';if(config.api_url){const url=new URL(config.api_url);if(url.protocol!=="https:"&&!['127.0.0.1','localhost'].includes(url.hostname))throw Error();shared.url=url.href.replace(/\/$/,'');}}
   catch(_){shared.error="Catalogo o servizio condiviso non disponibile. Ricarica la pagina.";}
-  if(ACCOUNT_MODE){try{const current=await api('/account/session');shared.me=current.authenticated?current:null;if(shared.me)state.selection={...shared.me.preferences};}catch(_){shared.me=null;}saveInvite(null);}
+  if(ACCOUNT_MODE){const generation=accountGeneration;try{const current=await api('/account/session');acceptAccount(current.authenticated?current:null,generation);if(shared.me)state.selection={...shared.me.preferences};}catch(_){if(generation===accountGeneration)acceptAccount(null,generation);}saveInvite(null);}
   if(ACCOUNT_MODE){$('#view-characters .eyebrow').textContent='IL TUO ACCOUNT BATTLE.NET';$('#view-characters .privacy-note').textContent='Personaggi verificati dal profilo account Forever EU. La scelta del personaggio visualizzato si sincronizzano sui tuoi dispositivi.';$('#onboarding p').textContent='Scegli i tuoi personaggi verificati: li ritroverai sui tuoi dispositivi.';}
   else if(shared.authMode==='legacy'){try{const credential=sessionStorage.getItem(INVITE_KEY);if(credential){shared.me=await api('/me',null,credential);shared.credential=credential;}}catch(_){saveInvite(null);}}
   renderHeader();
