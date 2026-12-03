@@ -45,9 +45,10 @@ const {check,go}=require('./ui-journey.cjs');
   await go(page,'characters');await page.locator('#edit-selection').click();
   await page.locator('#selection-options input').first().check();await page.getByRole('button',{name:'Salva selezione',exact:true}).click();
   await page.locator('#selection-form').waitFor({state:'hidden'});
-  await check(page);
+  await check(page);await require('./polish-journey.cjs')(page,{fixture:true});
   for(const theme of ['light','dark']){
    if(await page.locator('html').getAttribute('data-theme')!==theme)await page.locator('#theme-toggle').click();
+   await require('./polish-journey.cjs')(page,{fixture:true});
    await go(page,'professions');await page.getByRole('link',{name:'Oggetti craftabili',exact:true}).click();
    assert.equal(new URL(page.url()).hash,'#professions/craftables');
    const search=page.getByRole('searchbox',{name:'Cerca un oggetto craftabile'});
