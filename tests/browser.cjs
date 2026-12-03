@@ -16,6 +16,9 @@ fixture.members[0].equipment=[{slot:'MAIN_HAND',item_id:25,name:'Worn Shortsword
 fixture.craftables=[{recipe_id:900,name:'Recipe 900',profession_id:164,profession:'Blacksmithing',
  crafted_item:{id:910,name:'Copper Dagger',quality:'RARE'},reagents:[{item_id:2840,name:'Copper Bar',quantity:2}],crafters:[
  {id:'1',name:fixture.members[0].name},{id:'2',name:fixture.members[1].name}
+]},{recipe_id:901,name:'Recipe 901',profession_id:202,profession:'Engineering',
+ crafted_item:{id:911,name:'Copper Widget',quality:'UNCOMMON'},reagents:[{item_id:2840,name:'Copper Bar',quantity:1}],crafters:[
+ {id:'1',name:fixture.members[0].name}
 ]}];
 const mapping={version:1,players:[{id:'fixture-player',nickname:'Nickname di prova',character_ids:['1','2'],main_character_id:'2'}]};
 let servedData=fixture,servedMapping=mapping;
@@ -53,12 +56,18 @@ const {check,go}=require('./ui-journey.cjs');
    assert.equal(new URL(page.url()).hash,'#professions/craftables');
    const search=page.getByRole('searchbox',{name:'Cerca un oggetto craftabile'});
    await search.fill('  DAGGER  ');assert.equal(await page.locator('.craftable-row').count(),1);
-   const row=await page.locator('.craftable-row').innerText();assert.match(row,/Copper Dagger/);assert.match(row,/2 \u00d7 Copper Bar/);
+   const row=await page.locator('.craftable-row').innerText();assert.match(row,/Copper Dagger/);assert.match(row,/Blacksmithing/);assert.doesNotMatch(row,/Copper Bar/);
+   assert.match(await page.locator('.craftable-tooltip').first().innerText(),/2 \u00d7 Copper Bar/);
    for(const member of fixture.members.slice(0,2))assert.ok(row.includes(member.name));
    assert.equal(await page.locator('.craftable-name').getAttribute('data-quality'),'RARE');
+   assert.equal(await page.locator('.craftable-name').evaluate(name=>getComputedStyle(name).color),'rgb(0, 112, 221)');
+   const profession=page.locator('#craftable-profession');
+   await search.fill('');await profession.selectOption({label:'Engineering'});
+   assert.equal(await page.locator('.craftable-row').count(),1);assert.match(await page.locator('.craftable-row').innerText(),/Engineering/);
+   await profession.selectOption({label:'Tutte le professioni'});assert.equal(await page.locator('.craftable-row').count(),2);
    await search.fill('not present');assert.equal(await page.locator('.craftable-row').count(),0);
    assert.match(await page.locator('#craftable-results').innerText(),/Nessun oggetto/);
-   await search.fill('');assert.equal(await page.locator('.craftable-row').count(),1);
+   await search.fill('');assert.equal(await page.locator('.craftable-row').count(),2);
    await page.reload({waitUntil:'networkidle'});await page.locator('.craftable-row').waitFor();
    assert.equal(await page.locator('#craftables-page').isVisible(),true);
    if(width<700&&await page.locator('#sidebar-toggle').getAttribute('aria-expanded')==='true')await page.locator('#sidebar-toggle').click();

@@ -86,12 +86,17 @@ function professionGroups(data) {
     return {...group,people,maximum,leaders:people.filter(p=>numeric(p.current)&&p.current===maximum)};
   }).sort((a,b)=>a.name.localeCompare(b.name,"en"));
 }
-function filterCraftables(craftables,query="") {
+function craftableProfession(item) {
+  return typeof item?.profession==="string"&&item.profession.trim()?item.profession.trim():"Professione non disponibile";
+}
+function filterCraftables(craftables,query="",profession="") {
   const search=String(query||"").trim().toLocaleLowerCase();
+  const selectedProfession=String(profession||"").trim().toLocaleLowerCase();
   const items=Array.isArray(craftables)?craftables:[];
-  if(!search)return items;
+  if(!search&&!selectedProfession)return items;
   return items.filter(item=>
-    [item?.name,item?.crafted_item?.name].some(name=>typeof name==="string"&&name.toLocaleLowerCase().includes(search)));
+    (!search||[item?.name,item?.crafted_item?.name].some(name=>typeof name==="string"&&name.toLocaleLowerCase().includes(search)))&&
+    (!selectedProfession||craftableProfession(item).toLocaleLowerCase()===selectedProfession));
 }
 function craftableTooltipStats(item,craftedItem=item?.crafted_item||{},quality=ITEM_QUALITIES[craftedItem.quality]) {
   const stats=[];
@@ -108,7 +113,6 @@ function craftableTooltipStats(item,craftedItem=item?.crafted_item||{},quality=I
     const value=stat.value??stat.amount;
     if(typeof label==="string"&&label.trim()&&numeric(value))stats.push({label:label.trim(),value:`${value>0?"+":""}${value}`});
   }
-  if(item?.profession)stats.push({label:"Professione",value:item.profession});
   return stats;
 }
 function playerGroups(data,mapping) {
@@ -268,9 +272,15 @@ function renderCraftables(data) {
  if(!state.data||!Array.isArray(state.data.craftables)){target.append(empty('Ricette craftabili non disponibili. Aggiorna i dati del collector.'));return;}
  const visibleMembers=new Map(data.members.map(member=>[String(member.id),member]));
  const craftables=state.data.craftables.map(item=>({...item,crafters:(Array.isArray(item.crafters)?item.crafters:[]).filter(crafter=>visibleMembers.has(String(crafter.id)))})).filter(item=>item.crafters.length);
- const results=filterCraftables(craftables,$('#craftable-search').value);
+ const professionSelect=$('#craftable-profession'),selectedProfession=professionSelect.value;
+ const professions=[...new Set(craftables.map(craftableProfession))].sort((a,b)=>a.localeCompare(b,'it'));
+ const allProfessions=node('option',null,'Tutte le professioni');allProfessions.value='';
+ professionSelect.replaceChildren(allProfessions);
+ for(const profession of professions){const option=node('option',null,profession);option.value=profession;professionSelect.append(option);}
+ professionSelect.value=professions.includes(selectedProfession)?selectedProfession:'';
+ const results=filterCraftables(craftables,$('#craftable-search').value,professionSelect.value);
  status.textContent=`${results.length} ${results.length===1?'ricetta trovata':'ricette trovate'}.`;
- if(!results.length){target.append(empty($('#craftable-search').value.trim()?'Nessun oggetto corrisponde alla ricerca.':'Nessuna ricetta craftabile rilevata.'));return;}
+ if(!results.length){target.append(empty($('#craftable-search').value.trim()||professionSelect.value?'Nessun oggetto corrisponde ai filtri selezionati.':'Nessuna ricetta craftabile rilevata.'));return;}
  const list=node('ul','craftable-list');let tooltipCount=0;
  for(const item of results){
    const row=node('li','craftable-row'),identity=node('div','craftable-identity');
@@ -297,20 +307,10 @@ function renderCraftables(data) {
    craftableName.addEventListener('focus',()=>{if(inputModality==='keyboard')craftableName.setAttribute('aria-expanded','true');});
    craftableName.addEventListener('keydown',event=>{if(event.key==='Escape'){craftableName.setAttribute('aria-expanded','false');craftableName.blur();}});
    craftableName.addEventListener('blur',()=>craftableName.setAttribute('aria-expanded','false'));
-   if(quality){craftableName.dataset.quality=craftedItem.quality;craftableName.style.setProperty('--quality-color',quality.color);tooltip.style.setProperty('--quality-color',quality.color);}
+   if(quality){craftableName.dataset.quality=craftedItem.quality;craftableName.style.color=quality.color;tooltip.style.setProperty('--quality-color',quality.color);}
    nameWrap.append(craftableName,tooltip);
-   identity.append(nameWrap,node('small','muted',item.profession||'Professione non disponibile'));
+   identity.append(nameWrap,node('small','muted',craftableProfession(item)));
    if(quality){const label=node('small','craftable-quality',quality.label);label.dataset.quality=craftedItem.quality;label.style.setProperty('--quality-color',quality.color);identity.append(label);}
-   if(Array.isArray(item.reagents)&&item.reagents.length){
-     const reagents=node('div','craftable-reagents-block');reagents.append(node('small','muted','Reagenti necessari'));
-     const reagentList=node('ul','craftable-reagents');
-     for(const reagent of item.reagents){
-       if(!Number.isSafeInteger(reagent?.quantity)||reagent.quantity<=0)continue;
-       const reagentName=typeof reagent.name==="string"&&reagent.name.trim()?reagent.name.trim():`Item #${reagent.item_id}`;
-       reagentList.append(node('li',null,`${reagent.quantity} × ${reagentName}`));
-     }
-     if(reagentList.childElementCount){reagents.append(reagentList);identity.append(reagents);}
-   }
    const crafters=node('div','craftable-crafters');crafters.append(node('span','muted','Può creare: '));
    item.crafters.forEach((crafter,index)=>{
      if(index)crafters.append(document.createTextNode(', '));
@@ -696,6 +696,7 @@ if(typeof document!=="undefined") {
   $('#news-search').addEventListener('input',()=>{if(state.data)renderNews();});
   for(const id of ['news-levels','news-professions'])$('#'+id).addEventListener('change',()=>{if(state.data)renderNews();});
   $('#craftable-search').addEventListener('input',()=>{if(state.data)renderCraftables(guildDisplayData());});
+  $('#craftable-profession').addEventListener('change',()=>{if(state.data)renderCraftables(guildDisplayData());});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.data){refreshAgenda();}});
   window.addEventListener("hashchange",route);
   window.addEventListener("popstate",route);
