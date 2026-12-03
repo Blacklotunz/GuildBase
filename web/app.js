@@ -138,15 +138,16 @@ function characterIcon(member){const race=member?.race,gender=member?.gender?.ty
 function identityIcons(member){const box=node('div','identity-icons');box.append(member.race&&member.gender?characterIcon(member):gameIcon('race',null,'Razza non disponibile','?'),gameIcon('class',member.class?.id,ENGLISH_CLASSES[member.class?.id]||'Classe','◈'));return box;}
 function classDescription(member){const spec=member.specialization;return [ENGLISH_CLASSES[member.class?.id]||member.class?.name||'Classe non disponibile',spec?.verified===true?spec.name:null].filter(Boolean).join(' · ');}
 function reliableXP(member){const xp=member.experience;return xp?.verified===true&&xp.level===member.level&&numeric(xp.current)&&numeric(xp.max)&&xp.current>=0&&xp.max>0&&xp.current<=xp.max?xp:null;}
-function characterCard(member,label="",featured=false,controls=true) {
+function characterCard(member,label="",featured=false,controls=true,compact=false) {
   const card=node("article",`character-card${featured?" featured":""}`);card.dataset.memberId=String(member.id);
-  card.style.setProperty("--class-color",member.class?.color||"#b8dd72");
+  card.style.setProperty("--class-color",Object.hasOwn(ENGLISH_CLASSES,member.class?.id)&&/^#[0-9a-f]{6}$/i.test(member.class?.color||"")?member.class.color:"var(--line)");
+  if(compact)card.classList.add("home-compact");
   const top=node("div","character-top"),identity=node("div","identity");
   if(label) identity.append(node("span","card-label",label));
   identity.append(node("h3","character-name",member.name),identityIcons(member),node("p","class-name",classDescription(member)));
-  const level=node("div","level");level.append(node("small",null,"Livello"),document.createTextNode(String(member.level??"—")));top.append(identity,level);
+  const level=node("div","level");level.append(node("small",null,"Livello"),document.createTextNode(String(member.level??"—")));if(compact){const professions=node('div','compact-professions');for(const p of member.primary_professions||[]){const row=node('div','compact-profession'),value=node('span',null,numeric(p.current)?String(p.current):'?');if(!numeric(p.current))value.setAttribute('aria-label','Punteggio non disponibile');row.append(professionIcon(p),value);professions.append(row);}if(!professions.childElementCount)professions.append(node('span','muted',member.freshness?.professions?'Nessuna':'?'));level.append(professions);}top.append(identity,level);
   card.append(top);const xp=reliableXP(member);if(xp){const bar=node('progress');bar.max=xp.max;bar.value=xp.current;bar.setAttribute('aria-label','Esperienza del livello attuale');const wrap=node('div','xp-row');wrap.append(bar,node('span',null,`${Math.floor(xp.current/xp.max*100)}% XP`));card.append(wrap);}
-  if(featured)card.append(skillList(member.primary_professions,!!member.freshness?.professions));
+  if(featured&&!compact)card.append(skillList(member.primary_professions,!!member.freshness?.professions));
   const notice=availability(member);if(notice)card.append(node("p","availability",notice));
   if(controls){const personal=featured&&['home','characters'].includes(state.route);const button=action(`Dettagli di ${member.name}`,()=>{if(personal){state.personalDetails=!state.personalDetails;navigate('characters');renderPersonal();$('#personal-details').scrollIntoView({block:'nearest'});}else openCharacter(member);});button.dataset.characterId=String(member.id);if(personal){button.setAttribute('aria-expanded',String(!!state.personalDetails));button.setAttribute('aria-controls','personal-details');}card.append(button);}
   return card;
@@ -187,10 +188,22 @@ function renderFeed(target,events,emptyText,replace=true) {
     body.append(description,node("small",null,event.detail?.observed_since?`Variazione osservata tra ${formatDate(event.detail.observed_since)} e ${formatDate(event.observed_at)}`:`Variazione tra scansioni, osservata il ${formatDate(event.observed_at)}`));const gain=node('span','gain-icon');gain.setAttribute('aria-hidden','true');if(event.kind!=='level')gain.append(professionIcon({id:event.detail?.profession_id||event.kind.split(':')[1],name:event.detail?.profession}));gain.append(node('span','gain-arrow','↑'));row.append(body,gain);list.append(row);
   }target.append(list);
 }
+function filterGuildEvents(events,{query='',levels=true,professions=true}={}){const name=query.trim().toLocaleLowerCase();return events.filter(e=>(e.member_name||'').toLocaleLowerCase().includes(name)&&((e.kind==='level'&&levels)||(e.kind?.startsWith('profession:')&&professions)));}
+function resetNewsFilters(){ $('#news-search').value='';$('#news-levels').checked=true;$('#news-professions').checked=true; }
+function renderNews(){
+ const events=gainEvents(state.data),query=$('#news-search').value,levels=$('#news-levels').checked,professions=$('#news-professions').checked;
+ $('#news-last-change').textContent=events.length?'Ultima variazione rilevata il '+formatDate(events[0].observed_at):'Nessuna variazione ancora rilevata.';
+ const filtered=filterGuildEvents(events,{query,levels,professions}),target=$('#guild-feed');
+ $('#news-filter-status').textContent=!levels&&!professions?'Attiva almeno un tipo di variazione.':filtered.length+' variazioni osservate';
+ if(!levels&&!professions||!filtered.length){const message=!levels&&!professions?'Attiva Livello PG o Livello professione per vedere le variazioni.':events.length?'Nessuna variazione corrisponde ai filtri.':state.data.history?.has_comparison?'Nessun incremento osservato negli ultimi sette giorni.':'Storico insufficiente: la prima osservazione stabilisce il punto di partenza.';target.replaceChildren(empty(message,action('Ripristina filtri',()=>{resetNewsFilters();renderNews();$('#news-search').focus();})));return;}
+ renderFeed(target,filtered,'');
+}
+function latestProfessionObservation(data){const values=(data.members||[]).filter(m=>Array.isArray(m.primary_professions)||Array.isArray(m.secondary_professions)).map(m=>m.freshness?.professions).filter(v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&Date.parse(v)<=Date.now()+300000);return values.sort((a,b)=>Date.parse(b)-Date.parse(a))[0]||null;}
+function professionObservationStatus(value,data,now=Date.now()){if(!value||!Number.isFinite(Date.parse(value)))return 'Osservazione non disponibile';return Date.parse(value)<Date.parse(data.last_success_at)||now-Date.parse(value)>6*3600000?'Dato non aggiornato':'';}
 function renderHome() {
   const data=state.data, main=personalMain(data,state.selection),selected=main?[main]:[];
   $("#onboarding").hidden=state.selection.dismissed||state.selection.ids.length>0;
-  $("#home-main").replaceChildren(main?characterCard(main,"Personaggio visualizzato",true):empty(state.selection.ids.length?"I personaggi selezionati non sono nel roster attuale.":"Scegli il personaggio da visualizzare.",action("Cambia personaggio",()=>openEditor(),true)));
+  $("#home-main").replaceChildren(main?characterCard(main,"Personaggio visualizzato",true,true,true):empty(state.selection.ids.length?"I personaggi selezionati non sono nel roster attuale.":"Scegli il personaggio da visualizzare.",action("Cambia personaggio",()=>openEditor(),true)));
   const personalEvents=todayChanges(data).filter(e=>String(main?.id)===String(e.member_id));
   const message=!selected.length?"Seleziona i tuoi personaggi per vedere i loro progressi di oggi.":!data.history?.has_comparison?"Storico insufficiente: la prima osservazione stabilisce il punto di partenza.":"Nessun incremento osservato oggi per il personaggio visualizzato.";
   renderFeed($("#today-feed"),personalEvents,message);
@@ -272,12 +285,13 @@ function renderCraftables(data) {
 function renderProfessions() {
   const target=$('#profession-list');target.replaceChildren();const data=guildDisplayData();
   renderCraftables(data);
+  const latest=latestProfessionObservation(data);$('#profession-updated').textContent=latest?'Ultimo aggiornamento il '+formatDate(latest)+'. Le singole osservazioni possono essere precedenti.':'Osservazioni delle professioni non disponibili.';
   $('#profession-coverage').textContent=data.members.some(m=>!m.freshness?.professions)?'Alcuni punteggi non sono disponibili. Un dato mancante non equivale a zero.':'';
   for(const [key,title] of [['primary_professions','Professioni primarie'],['secondary_professions','Professioni secondarie']]){
     const groups=professionGroups({...data,members:data.members.map(m=>({...m,[key==='primary_professions'?'secondary_professions':'primary_professions']:[]}))});
     const section=node('section','profession-category');section.append(node('h2',null,title));
     for(const group of groups){const row=node('article','profession-row'),identity=node('div','profession-identity');identity.append(professionIcon(group),node('h3',null,group.name));row.append(identity);const top=node('div','profession-top');
-      for(const person of group.people.slice(0,3)){const member=data.members.find(m=>String(m.id)===person.id),entry=node('div','profession-person');const button=characterPeek(member,`${person.name} \u00b7 ${score(person)} \u00b7 ${freshLabel(person.observed_at)}`),name=node('strong','profession-person-name',person.name);if(member?.class?.color)name.style.setProperty('--class-color',member.class.color);entry.append(button,name,node('strong','skill-score',score(person)),node('small','freshness',freshLabel(person.observed_at)));top.append(entry);}
+      for(const person of group.people.slice(0,3)){const member=data.members.find(m=>String(m.id)===person.id),entry=node('div','profession-person');const button=characterPeek(member,`${person.name} \u00b7 ${score(person)} \u00b7 ${professionObservationStatus(person.observed_at,data)||'Punteggio osservato'}`),name=node('strong','profession-person-name',person.name);if(member?.class?.color)name.style.setProperty('--class-color',member.class.color);entry.append(button,name,node('strong','skill-score',score(person)),node('small','freshness',professionObservationStatus(person.observed_at,data)));top.append(entry);}
       row.append(top);section.append(row);
     }if(!groups.length)section.append(empty('Punteggi non ancora disponibili.'));target.append(section);
   }
@@ -291,6 +305,8 @@ const INVITE_KEY="guildbase.participant.session.v1";
 const auction={owner:null,ids:[],favorites:[],results:[],sequence:0,loading:false,searching:false,hasSearch:false,query:'',error:'',favoriteError:'',favoriteErrorId:null,favoriteVersion:0,searchStatus:'',pending:new Set()};
 const auctionIcons={queue:[],running:false};
 function formatCopper(value){if(!Number.isSafeInteger(value)||value<0)return 'Prezzo non disponibile';const parts=[],gold=Math.floor(value/10000),silver=Math.floor(value%10000/100),copper=value%100;if(gold)parts.push(gold+' gold');if(silver)parts.push(silver+' silver');if(copper||!parts.length)parts.push(copper+' copper');return parts.join(' ');}
+function copperParts(value){if(!Number.isSafeInteger(value)||value<0)return [];const values=[['gold',Math.floor(value/10000)],['silver',Math.floor(value%10000/100)],['copper',value%100]];return values.filter(([,n],i)=>n>0||(i===2&&value===0)).map(([name,amount])=>({name,amount}));}
+function coinPrice(value){const parts=copperParts(value),box=node('span','coin-price');if(!parts.length){box.textContent='Prezzo non disponibile';return box;}for(const part of parts){const amount=node('span','coin-amount',String(part.amount)),icon=node('span','coin-icon coin-'+part.name);icon.setAttribute('aria-hidden','true');amount.append(icon,node('span','sr-only',' '+part.name));box.append(amount,document.createTextNode(' '));}return box;}
 function auctionSnapshot(value){return new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(new Date(value));}
 function resetAuction(){auction.owner=null;auction.sequence++;auction.ids=[];auction.favorites=[];auction.results=[];auction.error='';auction.favoriteError='';auction.searchStatus='';auction.loading=false;auction.searching=false;auction.hasSearch=false;auction.query='';auction.favoriteVersion++;auction.pending.clear();if(typeof document!=='undefined')$('#auction-search').value='';}
 async function pumpAuctionIcons(){
@@ -312,7 +328,7 @@ function renderAuction(){
   if(item.has_icon!==false){const img=node('img');img.alt='';img.width=48;img.height=48;img.hidden=true;img.referrerPolicy='no-referrer';icon.append(img);auctionIcons.queue.push({img,placeholder,id:item.id});}
   const body=node('div','auction-item-body');body.append(node('h3',null,item.name),node('small','muted','ID '+item.id));
   if(item.kind==='empty')body.append(node('p','auction-price',item.stale?'Ultima disponibilità nota: nessuna inserzione.':'Nessuna inserzione nella rilevazione della fonte.'));
-  else{if(item.stale&&item.observed_at)body.append(node('p','availability','Ultimo prezzo noto'));const price=node('p','auction-price',formatCopper(item.copper));price.setAttribute('aria-label',formatCopper(item.copper)+' per oggetto');body.append(price);if(item.from_cache&&item.kind==='listed'&&!item.stale)body.append(node('small','freshness','Prezzo dalla cache condivisa'));}
+  else{if(item.stale&&item.observed_at)body.append(node('p','availability','Ultimo prezzo noto'));const price=node('p','auction-price');price.append(coinPrice(item.copper));price.setAttribute('aria-label',formatCopper(item.copper)+' per oggetto');body.append(price);if(item.from_cache&&item.kind==='listed'&&!item.stale)body.append(node('small','freshness','Prezzo dalla cache condivisa'));}
   body.append(node('p','muted',item.quantity===null||item.quantity===undefined?'Quantità non disponibile':'In vendita: '+item.quantity),node('small','freshness',item.observed_at?'Rilevato il '+auctionSnapshot(item.observed_at):'Rilevazione della fonte non disponibile'));
   if(item.lookup_failed)body.append(node('p','availability','Fonte temporaneamente non disponibile. Riprova tra poco.'));
   const saved=auction.ids.includes(item.id),button=action(saved?'★':'☆',()=>saveAuctionFavorite(item,!saved));button.classList.add('favorite-star');button.dataset.auctionToggle=String(item.id);button.setAttribute('aria-label',(saved?'Rimuovi dai preferiti: ':'Salva nei preferiti: ')+item.name);button.title=saved?'Salvato nei preferiti':'Salva nei preferiti';button.setAttribute('aria-pressed',String(saved));button.disabled=auction.pending.has(item.id);
@@ -586,6 +602,7 @@ function route() {
   if(view==="home"&&state.data)renderHome();
   if(view==="characters"&&state.data)renderPersonal();
   if(view==="guild"&&state.data)renderGuild();
+  if(view==="news"&&state.data){resetNewsFilters();renderNews();}
   if(view==="dungeons"&&state.data)renderDungeons();
   if(view==="calendar"&&state.data){renderCalendar();if(requestedProposal())loadProposalTarget();}
   if(view==="account"&&state.data)renderAccount();
@@ -607,7 +624,7 @@ async function start() {
     const status=$("#source-status");status.dataset.status=data.scan?.status||"error";
     status.textContent=data.scan?.status==="ok"?"Roster aggiornato. Tutti i dati disponibili sono stati verificati.":data.scan?.status==="partial"?"Roster aggiornato · alcuni dettagli non sono disponibili. Gli ultimi valori validi sono conservati.":data.scan?.message||"Mostriamo gli ultimi dati disponibili.";
     renderHome();renderPersonal();renderGuild();renderProfessions();
-    renderFeed($("#guild-feed"),gainEvents(data),data.history?.has_comparison?"Nessun incremento osservato negli ultimi sette giorni.":"Storico insufficiente: la prima osservazione stabilisce il punto di partenza.");
+    renderNews();
     route();startShared();
   } catch(_){$("#source-status").dataset.status="error";$("#source-status").textContent="Impossibile caricare i dati. Ricarica la pagina tra poco.";}
 }
@@ -628,6 +645,8 @@ if(typeof document!=="undefined") {
   $('#dungeon-completion').addEventListener('change',event=>{dungeonView.completion=event.target.value;dungeonView.notice='';renderDungeons();});
   $('#dungeon-range').addEventListener('change',event=>{dungeonView.range=event.target.value;dungeonView.notice='';renderDungeons();});
   $('#dungeon-reset').addEventListener('click',showAllDungeons);
+  $('#news-search').addEventListener('input',()=>{if(state.data)renderNews();});
+  for(const id of ['news-levels','news-professions'])$('#'+id).addEventListener('change',()=>{if(state.data)renderNews();});
   $('#craftable-search').addEventListener('input',()=>{if(state.data)renderCraftables(guildDisplayData());});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.data){refreshAgenda();}});
   window.addEventListener("hashchange",route);
@@ -654,7 +673,7 @@ if(typeof document!=="undefined"){
  function theme(){const dark=(override||(media.matches?'dark':'light'))==='dark';document.documentElement.dataset.theme=dark?'dark':'light';button.textContent=dark?'☀':'☾';button.setAttribute('aria-label',dark?'Attiva tema chiaro':'Attiva tema scuro');button.setAttribute('aria-pressed',String(dark));document.querySelector('meta[name=theme-color]').content=dark?'#090b09':'#f6f1e5';}
  button.addEventListener('click',()=>{override=document.documentElement.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('magaz.theme',override)}catch(_){}theme()});media.addEventListener('change',theme);theme();
 }
-if(typeof module!=="undefined")module.exports={romeDay,todayChanges,readSelection,saveSelection,personalMembers,personalMain,professionGroups,filterCraftables,playerGroups,gainEvents,recommendedDungeons,displayedData,formatCopper,reliableXP,verifiedRange,completionState,fullCompletion,filterDungeons,completionPeople,nextRomeMidnight,visibleCalendarSlots};
+if(typeof module!=="undefined")module.exports={romeDay,todayChanges,readSelection,saveSelection,personalMembers,personalMain,professionGroups,filterCraftables,playerGroups,gainEvents,recommendedDungeons,displayedData,formatCopper,copperParts,filterGuildEvents,latestProfessionObservation,professionObservationStatus,reliableXP,verifiedRange,completionState,fullCompletion,filterDungeons,completionPeople,nextRomeMidnight,visibleCalendarSlots};
 
 if(typeof document!=='undefined'){
  $('#auction-refresh').addEventListener('click',refreshAuction);

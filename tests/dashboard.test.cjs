@@ -147,3 +147,19 @@ test('verified final encounter inference, missing statistics and persistent manu
  assert.equal(completionState(m,{...d,final_encounters:[]}).completed,null);
  const eligible={...m,level:15};assert.equal(filterDungeons({dungeons:[d]},eligible,[]).length,0);assert.equal(filterDungeons({dungeons:[d]},eligible,[],{},correction).length,1);
 });
+
+
+test('guild feed name search and independent type filters compose without changing full history',()=>{
+ const {filterGuildEvents}=require('../web/app.js'),events=[{member_name:'Muriz Zone',kind:'level'},{member_name:'Muriz Zone',kind:'profession:186'},{member_name:'Wazza Gana',kind:'profession:164'}];
+ assert.equal(filterGuildEvents(events).length,3);assert.deepEqual(filterGuildEvents(events,{query:'  MURIZ ',levels:false}),[events[1]]);
+ assert.deepEqual(filterGuildEvents(events,{professions:false}),[events[0]]);assert.equal(filterGuildEvents(events,{levels:false,professions:false}).length,0);
+ assert.equal(filterGuildEvents(events,{query:'absent'}).length,0);assert.equal(events.length,3);
+});
+test('profession summary uses latest valid observation while each stale or unknown value stays honest',()=>{
+ const {latestProfessionObservation,professionObservationStatus}=require('../web/app.js'),data={last_success_at:'2026-12-01T12:00:00Z',members:[{primary_professions:[],freshness:{professions:'2026-12-01T12:00:00Z'}},{secondary_professions:[{current:0}],freshness:{professions:'2026-11-30T12:00:00Z'}},{primary_professions:null,freshness:{professions:'invalid'}}]};
+ assert.equal(latestProfessionObservation(data),'2026-12-01T12:00:00Z');assert.equal(professionObservationStatus(data.members[1].freshness.professions,data,Date.parse(data.last_success_at)),'Dato non aggiornato');assert.equal(professionObservationStatus(null,data),'Osservazione non disponibile');
+ assert.equal(professionObservationStatus(data.last_success_at,data,Date.parse(data.last_success_at)),'');assert.equal(latestProfessionObservation({members:[]}),null);
+});
+test('coin parts omit zero denominations while unknown and zero remain distinct',()=>{
+ const {copperParts}=require('../web/app.js');assert.deepEqual(copperParts(10000),[{name:'gold',amount:1}]);assert.deepEqual(copperParts(282),[{name:'silver',amount:2},{name:'copper',amount:82}]);assert.deepEqual(copperParts(0),[{name:'copper',amount:0}]);assert.deepEqual(copperParts(null),[]);assert.deepEqual(copperParts(-1),[]);
+});
