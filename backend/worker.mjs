@@ -19,12 +19,12 @@ export async function cleanup(env,now=new Date()) {
 }
 // Isolated acceptance can serve a real collector snapshot from its own assets.
 // This flag is ignored outside the explicit test environment.
-async function gameResponse(env,name,url,ttl=60){
+async function gameResponse(env,name,url,ttl=60,headers={}){
   if(env.GUILDBASE_ENV==='test'&&env.ISOLATED_GAME_DATA==='true'){
     if(!env.ASSETS)return new Response('Isolated game data unavailable',{status:503});
-    return env.ASSETS.fetch(new Request('https://isolated-data.invalid/data/'+name));
+    return env.ASSETS.fetch(new Request('https://isolated-data.invalid/data/'+name,{headers}));
   }
-  return (env.TEST_GAME_FETCH||fetch)(url,{cf:{cacheTtl:ttl}});
+  return (env.TEST_GAME_FETCH||fetch)(url,{headers,cf:{cacheTtl:ttl}});
 }
 async function roster(env) {
   if(env.TEST_ROSTER)return env.TEST_ROSTER;
@@ -104,17 +104,24 @@ export async function handle(request,env,now=new Date()) {
       const path=appPath.slice(4)||'/';
       // The account app must use its serving Worker, including isolated test
       // deployments. Never inherit the production URL from shared static assets.
-      if(path==='/service.json')return json({api_url:new URL(request.url).origin,auth_mode:'battlenet'});
+      if(path==='/service.json'){
+        const config={api_url:new URL(request.url).origin,auth_mode:'battlenet'},etag='"'+await hash(JSON.stringify(config))+'"';
+        const headers={'Cache-Control':'public, no-cache',ETag:etag};
+        return request.headers.get('If-None-Match')===etag?new Response(null,{status:304,headers}):json(config,200,headers);
+      }
+      const conditional=new Headers();for(const name of ['If-None-Match','If-Modified-Since'])if(request.headers.has(name))conditional.set(name,request.headers.get(name));
       if(['/data/site.json','/data/players.json','/data/dungeons.json'].includes(path)){
         const source=new URL('https://mbarisione.github.io/GuildBase'+path);
-        const response=await gameResponse(env,path.split('/').pop(),source.href);
-        if(!response.ok)return new Response('Published game data unavailable',{status:503,headers:{'Cache-Control':'no-store'}});
-        return new Response(response.body,{headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'}});
+        const response=await gameResponse(env,path.split('/').pop(),source.href,60,conditional);
+        if(!response.ok&&response.status!==304)return new Response('Published game data unavailable',{status:503,headers:{'Cache-Control':'no-store'}});
+        const headers=new Headers({'Content-Type':'application/json; charset=utf-8','Cache-Control':'public, no-cache','X-Content-Type-Options':'nosniff'});
+        for(const name of ['ETag','Last-Modified'])if(response.headers.has(name))headers.set(name,response.headers.get(name));
+        return new Response(response.body,{status:response.status,headers});
       }
       if(!['/','/index.html','/app.js','/styles.css','/favicon.svg','/service.json','/logo-light.svg','/logo-dark.svg','/icon-180.png','/icon-192.png','/icon-512.png','/manifest.webmanifest'].includes(path)&&!/^\/assets\/game\/(?:class-\d+|profession-\d+|race-\d+-(?:male|female))\.jpg$/.test(path))return new Response('Not found',{status:404});
       if(!env.ASSETS)return new Response('Account app not configured',{status:503});
       const url=new URL(request.url);url.pathname=path==='/'?'/index.html':path;
-      const asset=await env.ASSETS.fetch(new Request(url,{method:'GET'}));const headers=new Headers(asset.headers);headers.set('Referrer-Policy','no-referrer');headers.set('X-Frame-Options','DENY');headers.set('X-Content-Type-Options','nosniff');if(path==='/'||path==='/index.html')headers.set('Cache-Control','no-store');
+      const asset=await env.ASSETS.fetch(new Request(url,{method:'GET',headers:conditional}));const headers=new Headers(asset.headers);headers.set('Referrer-Policy','no-referrer');headers.set('X-Frame-Options','DENY');headers.set('X-Content-Type-Options','nosniff');headers.set('Cache-Control',path==='/'||path==='/index.html'?'no-store':'public, no-cache');
       return new Response(asset.body,{status:asset.status,headers});
     }
     if(!env.DB)fail(503,'Servizio condiviso non configurato.');await cleanup(env,now);

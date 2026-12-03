@@ -42,6 +42,7 @@ jobs:
           node --test tests/telegram.test.mjs
           node --test tests/accounts.test.mjs
           node --test tests/auction.test.mjs
+          node --test tests/public-cache.test.mjs
           node --test tests/pages.test.cjs
 
       - name: Elimina dati condivisi scaduti
