@@ -73,9 +73,34 @@ There is no automatic browser retry loop or new per-user quota/accounting.
 
 ## Release and remaining check
 
-Deployment outcome and public production smoke results are recorded after publication. The remaining authenticated
+Production deployment and public smoke results are recorded below. The remaining authenticated
 production check is: sign in through `/app/`, submit `Light Fea`, repeat for a shared-cache hit, search `17056`,
 `Elemental Earth` and `7067`, then observe a naturally stale quote refresh after its 15-minute check. Record total browser/API
 latency and source timestamps without sharing credentials. Verify coin prices in existing favorites without creating
 synthetic production writes. Current backend observability cannot attribute every millisecond to ownership/D1/upstream;
 no such stage breakdown was invented.
+
+
+## Production release result
+
+Merged [PR #13](https://github.com/mbarisione/GuildBase/pull/13) as **`a664cdd69ea93749c4ee97b666ce903facae0f8e`**.
+Active production Worker: **`d5f60254-7649-4058-87f9-4cde9e2a9bf2`**, verified at 100% deployment traffic.
+The [production collector/Pages run 47133165623](https://github.com/mbarisione/GuildBase/actions/runs/47133165623)
+completed successfully through the existing personal workflow. No migrations were needed.
+Production Telegram remains enabled in channel mode; isolated test delivery remains disabled.
+
+App: **https://guildbase-api.personal-migration.workers.dev/app/**
+Public dashboard: **https://mbarisione.github.io/GuildBase/**
+
+Actual public production smoke passed at **320 and 1440 px, both light/dark themes, on both URLs**: combined feed filters,
+reset and entry defaults, full-feed observation label, I ragazzi details preserving personal selection, profession freshness,
+gradient contrast and no horizontal overflow/JavaScript errors. The public Pages check selected a real roster character
+in a disposable browser-local context to verify compact Casa and its details; no account preference was changed.
+The signed-out Worker showed the honest empty personal state and gated Smazzi. Neither URL was given fake authentication.
+Both published JavaScript sources match the released source after normalizing Windows CRLF versus Linux LF line endings.
+
+Authenticated production cold/cache/stale Smazzi requests, current favorite coin rendering and the signed-in personal
+card were **not** retested live because the owner could not authenticate. They are covered by isolated authenticated
+fixtures and remain the explicit follow-up check. No production slowness was reproduced or ruled out through those
+untested paths. Direct provider timings and the historical 503 are the measured production-related evidence above;
+the client quote-retention/deadline fix does not claim a verified backend latency improvement.
