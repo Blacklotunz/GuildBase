@@ -70,6 +70,14 @@ node backend/build.mjs
 python scripts/build.py
 python scripts/validate_site.py
 node tests/accounts-browser.cjs
+npm.cmd run lint
+```
+
+To format the web and backend JavaScript with Prettier, run:
+
+```powershell
+npm.cmd install
+npm.cmd run format
 ```
 
 Browser checks require `playwright-core` through `NODE_PATH`, Edge and OpenSSL. They use isolated HTTPS, D1 and OAuth fixtures.

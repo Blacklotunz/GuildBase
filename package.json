@@ -1,0 +1,11 @@
+{
+  "name": "guildbase",
+  "private": true,
+  "scripts": {
+    "format": "prettier --write \"{web,backend}/**/*.{js,mjs,cjs}\"",
+    "lint": "prettier --check \"{web,backend}/**/*.{js,mjs,cjs}\""
+  },
+  "devDependencies": {
+    "prettier": "^3.7.4"
+  }
+}

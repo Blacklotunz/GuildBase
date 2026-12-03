@@ -1,21 +1,74 @@
 /* Published game data; local preferences and authenticated shared writes stay separate. */
 const SELECTION_KEY = "guildbase.characters.v1";
-const ACCOUNT_MODE=typeof location!=="undefined"&&location.pathname.startsWith('/app/');
+const ACCOUNT_MODE = typeof location !== "undefined" && location.pathname.startsWith("/app/");
 // Relative on Pages; the personal Worker proxies the same public JSON under /app/.
-const DATA_ROOT='';
-const ENGLISH_PROFESSIONS = {129:"First Aid",164:"Blacksmithing",165:"Leatherworking",171:"Alchemy",182:"Herbalism",185:"Cooking",186:"Mining",197:"Tailoring",202:"Engineering",333:"Enchanting",356:"Fishing",393:"Skinning"};
-const LEGACY_NAMES={"Primo Soccorso":129,Forgiatura:164,Conciatura:165,Alchimia:171,Erbalismo:182,Cucina:185,Estrazione:186,Sartoria:197,Ingegneria:202,Incantamento:333,Pesca:356,Scuoiatura:393};
-const ENGLISH_CLASSES={1:"Warrior",2:"Paladin",3:"Hunter",4:"Rogue",5:"Priest",7:"Shaman",8:"Mage",9:"Warlock",11:"Druid"};
-const ITEM_QUALITIES={
-  POOR:{label:"Scadente",color:"#9d9d9d"},COMMON:{label:"Comune",color:"#ffffff"},
-  UNCOMMON:{label:"Non comune",color:"#1eff00"},RARE:{label:"Raro",color:"#0070dd"},
-  EPIC:{label:"Epico",color:"#a335ee"},LEGENDARY:{label:"Leggendario",color:"#ff8000"},
-  ARTIFACT:{label:"Artefatto",color:"#e6cc80"},HEIRLOOM:{label:"Cimelio",color:"#00ccff"},
-  WOW_TOKEN:{label:"Gettone WoW",color:"#00ccff"}
+const DATA_ROOT = "";
+const ENGLISH_PROFESSIONS = {
+  129: "First Aid",
+  164: "Blacksmithing",
+  165: "Leatherworking",
+  171: "Alchemy",
+  182: "Herbalism",
+  185: "Cooking",
+  186: "Mining",
+  197: "Tailoring",
+  202: "Engineering",
+  333: "Enchanting",
+  356: "Fishing",
+  393: "Skinning",
 };
-function professionName(p){return ENGLISH_PROFESSIONS[p.id||LEGACY_NAMES[p.name]]||p.name||"Professione";}
-const state = { data:null, mapping:{version:1,players:[]}, mappingError:false, selection:null, editorOpen:false, query:"", route:"home", professionPage:"rankings", storageError:false };
-let inputModality='pointer',lastTouchAt=0;
+const LEGACY_NAMES = {
+  "Primo Soccorso": 129,
+  Forgiatura: 164,
+  Conciatura: 165,
+  Alchimia: 171,
+  Erbalismo: 182,
+  Cucina: 185,
+  Estrazione: 186,
+  Sartoria: 197,
+  Ingegneria: 202,
+  Incantamento: 333,
+  Pesca: 356,
+  Scuoiatura: 393,
+};
+const ENGLISH_CLASSES = {
+  1: "Warrior",
+  2: "Paladin",
+  3: "Hunter",
+  4: "Rogue",
+  5: "Priest",
+  7: "Shaman",
+  8: "Mage",
+  9: "Warlock",
+  11: "Druid",
+};
+const ITEM_QUALITIES = {
+  POOR: { label: "Scadente", color: "#9d9d9d" },
+  COMMON: { label: "Comune", color: "#ffffff" },
+  UNCOMMON: { label: "Non comune", color: "#1eff00" },
+  RARE: { label: "Raro", color: "#0070dd" },
+  EPIC: { label: "Epico", color: "#a335ee" },
+  LEGENDARY: { label: "Leggendario", color: "#ff8000" },
+  ARTIFACT: { label: "Artefatto", color: "#e6cc80" },
+  HEIRLOOM: { label: "Cimelio", color: "#00ccff" },
+  WOW_TOKEN: { label: "Gettone WoW", color: "#00ccff" },
+};
+function professionName(p) {
+  return ENGLISH_PROFESSIONS[p.id || LEGACY_NAMES[p.name]] || p.name || "Professione";
+}
+const state = {
+  data: null,
+  mapping: { version: 1, players: [] },
+  mappingError: false,
+  selection: null,
+  editorOpen: false,
+  query: "",
+  route: "home",
+  professionPage: "rankings",
+  storageError: false,
+};
+let inputModality = "pointer",
+  lastTouchAt = 0;
 const $ = (selector) => document.querySelector(selector);
 const numeric = (value) => typeof value === "number" && Number.isFinite(value);
 const node = (tag, className, text) => {
@@ -27,664 +80,2793 @@ const node = (tag, className, text) => {
 function romeDay(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
-  const parts = new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Rome",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date);
-  return ["year","month","day"].map(type=>parts.find(p=>p.type===type).value).join("-");
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Rome",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  return ["year", "month", "day"].map((type) => parts.find((p) => p.type === type).value).join("-");
 }
 function formatDate(value) {
   if (!value || Number.isNaN(Date.parse(value))) return "data non disponibile";
-  return new Intl.DateTimeFormat("it-IT",{timeZone:"Europe/Rome",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"}).format(new Date(value));
+  return new Intl.DateTimeFormat("it-IT", {
+    timeZone: "Europe/Rome",
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(value));
 }
-function nameOrder(a,b) { return a.name.localeCompare(b.name,"en") || String(a.id).localeCompare(String(b.id),"en"); }
+function nameOrder(a, b) {
+  return a.name.localeCompare(b.name, "en") || String(a.id).localeCompare(String(b.id), "en");
+}
 function gainEvents(data) {
   const seen = new Set();
-  return (data.events || []).filter(event=>{
-    if (!(event.kind === "level" || event.kind?.startsWith("profession:")) || !numeric(event.before) || !numeric(event.after) || event.after <= event.before || !romeDay(event.observed_at)) return false;
-    const key=event.id || JSON.stringify([event.member_id,event.kind,event.before,event.after,event.observed_at]);
-    if (seen.has(key)) return false;
-    seen.add(key); return true;
-  }).sort((a,b)=>b.observed_at.localeCompare(a.observed_at) || String(a.id).localeCompare(String(b.id)));
+  return (data.events || [])
+    .filter((event) => {
+      if (
+        !(event.kind === "level" || event.kind?.startsWith("profession:")) ||
+        !numeric(event.before) ||
+        !numeric(event.after) ||
+        event.after <= event.before ||
+        !romeDay(event.observed_at)
+      )
+        return false;
+      const key =
+        event.id || JSON.stringify([event.member_id, event.kind, event.before, event.after, event.observed_at]);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => b.observed_at.localeCompare(a.observed_at) || String(a.id).localeCompare(String(b.id)));
 }
-function todayChanges(data,now=new Date()) { return gainEvents(data).filter(event=>romeDay(event.observed_at)===romeDay(now)); }
+function todayChanges(data, now = new Date()) {
+  return gainEvents(data).filter((event) => romeDay(event.observed_at) === romeDay(now));
+}
 function readSelection(storage) {
   try {
-    const raw=(storage ?? window.localStorage).getItem(SELECTION_KEY);
-    if (!raw) return {ids:[],dismissed:false};
-    const value=JSON.parse(raw);
-    if (![1,2].includes(value?.version) || !Array.isArray(value.ids) || !value.ids.every(id=>typeof id==="string" || (Number.isSafeInteger(id) && id>=0))) throw Error("Invalid preference");
-    const result={ids:[...new Set(value.ids.map(String))],dismissed:value.dismissed===true};
-    if (value.mainId!=null && result.ids.includes(String(value.mainId))) result.mainId=String(value.mainId);
+    const raw = (storage ?? window.localStorage).getItem(SELECTION_KEY);
+    if (!raw) return { ids: [], dismissed: false };
+    const value = JSON.parse(raw);
+    if (
+      ![1, 2].includes(value?.version) ||
+      !Array.isArray(value.ids) ||
+      !value.ids.every((id) => typeof id === "string" || (Number.isSafeInteger(id) && id >= 0))
+    )
+      throw Error("Invalid preference");
+    const result = { ids: [...new Set(value.ids.map(String))], dismissed: value.dismissed === true };
+    if (value.mainId != null && result.ids.includes(String(value.mainId))) result.mainId = String(value.mainId);
     return result;
-  } catch (_) { return {ids:[],dismissed:false}; }
+  } catch (_) {
+    return { ids: [], dismissed: false };
+  }
 }
-function saveSelection(value,storage) {
-  try { (storage ?? window.localStorage).setItem(SELECTION_KEY,JSON.stringify({...value,version:2})); return true; }
-  catch (_) { return false; }
+function saveSelection(value, storage) {
+  try {
+    (storage ?? window.localStorage).setItem(SELECTION_KEY, JSON.stringify({ ...value, version: 2 }));
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
-function personalMembers(data,ids) { return (data.members||[]).filter(m=>ids.includes(String(m.id))).sort((a,b)=>b.level-a.level || nameOrder(a,b)); }
-function personalMain(data,selection) {
-  const selected=personalMembers(data,selection.ids);
-  return selected.find(m=>String(m.id)===selection.mainId) || selected[0] || null;
+function personalMembers(data, ids) {
+  return (data.members || [])
+    .filter((m) => ids.includes(String(m.id)))
+    .sort((a, b) => b.level - a.level || nameOrder(a, b));
 }
-function displayedData(data,hiddenIds=[]) {const hidden=new Set(hiddenIds.map(String));return {...data,members:data.members.filter(m=>!hidden.has(String(m.id)))};}
-function guildDisplayData(){
- const hidden=new Set(shared.snapshot?.hidden_character_ids||[]);
- if(ACCOUNT_MODE&&shared.me){const chosen=personalMain(state.data,state.selection);for(const id of shared.me.character_ids){if(chosen&&String(chosen.id)!==id)hidden.add(id);else hidden.delete(id);}}
- return displayedData(state.data,[...hidden]);
+function personalMain(data, selection) {
+  const selected = personalMembers(data, selection.ids);
+  return selected.find((m) => String(m.id) === selection.mainId) || selected[0] || null;
+}
+function displayedData(data, hiddenIds = []) {
+  const hidden = new Set(hiddenIds.map(String));
+  return { ...data, members: data.members.filter((m) => !hidden.has(String(m.id))) };
+}
+function guildDisplayData() {
+  const hidden = new Set(shared.snapshot?.hidden_character_ids || []);
+  if (ACCOUNT_MODE && shared.me) {
+    const chosen = personalMain(state.data, state.selection);
+    for (const id of shared.me.character_ids) {
+      if (chosen && String(chosen.id) !== id) hidden.add(id);
+      else hidden.delete(id);
+    }
+  }
+  return displayedData(state.data, [...hidden]);
 }
 function professionGroups(data) {
-  const groups=new Map();
-  for (const member of data.members||[]) for (const p of [...(member.primary_professions||[]),...(member.secondary_professions||[])]) {
-    const key=String(p.id ?? LEGACY_NAMES[p.name] ?? p.name);
-    if (!groups.has(key)) groups.set(key,{id:key,name:professionName(p),people:new Map()});
-    const item={...p,id:String(member.id),name:member.name,observed_at:p.observed_at||member.freshness?.professions};
-    const old=groups.get(key).people.get(item.id);
-    if (!old || (!numeric(old.current)&&numeric(item.current)) || item.current>old.current) groups.get(key).people.set(item.id,item);
-  }
-  return [...groups.values()].map(group=>{
-    const people=[...group.people.values()].sort((a,b)=>(numeric(b.current)?b.current:-Infinity)-(numeric(a.current)?a.current:-Infinity)||nameOrder(a,b));
-    const maximum=people.find(p=>numeric(p.current))?.current;
-    return {...group,people,maximum,leaders:people.filter(p=>numeric(p.current)&&p.current===maximum)};
-  }).sort((a,b)=>a.name.localeCompare(b.name,"en"));
+  const groups = new Map();
+  for (const member of data.members || [])
+    for (const p of [...(member.primary_professions || []), ...(member.secondary_professions || [])]) {
+      const key = String(p.id ?? LEGACY_NAMES[p.name] ?? p.name);
+      if (!groups.has(key)) groups.set(key, { id: key, name: professionName(p), people: new Map() });
+      const item = {
+        ...p,
+        id: String(member.id),
+        name: member.name,
+        observed_at: p.observed_at || member.freshness?.professions,
+      };
+      const old = groups.get(key).people.get(item.id);
+      if (!old || (!numeric(old.current) && numeric(item.current)) || item.current > old.current)
+        groups.get(key).people.set(item.id, item);
+    }
+  return [...groups.values()]
+    .map((group) => {
+      const people = [...group.people.values()].sort(
+        (a, b) =>
+          (numeric(b.current) ? b.current : -Infinity) - (numeric(a.current) ? a.current : -Infinity) ||
+          nameOrder(a, b),
+      );
+      const maximum = people.find((p) => numeric(p.current))?.current;
+      return { ...group, people, maximum, leaders: people.filter((p) => numeric(p.current) && p.current === maximum) };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name, "en"));
 }
-function filterCraftables(craftables,query="") {
-  const search=String(query||"").trim().toLocaleLowerCase();
-  const items=Array.isArray(craftables)?craftables:[];
-  if(!search)return items;
-  return items.filter(item=>
-    [item?.name,item?.crafted_item?.name].some(name=>typeof name==="string"&&name.toLocaleLowerCase().includes(search)));
+function filterCraftables(craftables, query = "") {
+  const search = String(query || "")
+    .trim()
+    .toLocaleLowerCase();
+  const items = Array.isArray(craftables) ? craftables : [];
+  if (!search) return items;
+  return items.filter((item) =>
+    [item?.name, item?.crafted_item?.name].some(
+      (name) => typeof name === "string" && name.toLocaleLowerCase().includes(search),
+    ),
+  );
 }
-function playerGroups(data,mapping) {
-  const assigned=new Set(); const groups=[];
+function playerGroups(data, mapping) {
+  const assigned = new Set();
+  const groups = [];
   for (const player of mapping.players || []) {
-    const ids=(player.character_ids||[]).map(String).filter(id=>!assigned.has(id));
-    ids.forEach(id=>assigned.add(id));
-    const members=(data.members||[]).filter(m=>ids.includes(String(m.id))).sort((a,b)=>b.level-a.level||nameOrder(a,b));
-    groups.push({...player,members,main:members.find(m=>String(m.id)===String(player.main_character_id))||null});
+    const ids = (player.character_ids || []).map(String).filter((id) => !assigned.has(id));
+    ids.forEach((id) => assigned.add(id));
+    const members = (data.members || [])
+      .filter((m) => ids.includes(String(m.id)))
+      .sort((a, b) => b.level - a.level || nameOrder(a, b));
+    groups.push({
+      ...player,
+      members,
+      main: members.find((m) => String(m.id) === String(player.main_character_id)) || null,
+    });
   }
-  return {groups,unmapped:(data.members||[]).filter(m=>!assigned.has(String(m.id))).sort((a,b)=>b.level-a.level||nameOrder(a,b))};
+  return {
+    groups,
+    unmapped: (data.members || [])
+      .filter((m) => !assigned.has(String(m.id)))
+      .sort((a, b) => b.level - a.level || nameOrder(a, b)),
+  };
 }
-function score(p) { return numeric(p.current) ? `${p.current}${numeric(p.max)?`/${p.max}`:""}` : "dato non disponibile"; }
+function score(p) {
+  return numeric(p.current) ? `${p.current}${numeric(p.max) ? `/${p.max}` : ""}` : "dato non disponibile";
+}
 function freshLabel(value) {
   if (!value) return "Osservazione non disponibile";
-  const stale=Date.parse(value)<Date.parse(state.data.last_success_at) || Date.now()-Date.parse(value)>6*3600000;
-  return `${stale?"Dato non aggiornato · ":"Osservato il "}${formatDate(value)}`;
+  const stale =
+    Date.parse(value) < Date.parse(state.data.last_success_at) || Date.now() - Date.parse(value) > 6 * 3600000;
+  return `${stale ? "Dato non aggiornato · " : "Osservato il "}${formatDate(value)}`;
 }
-function action(text,handler,primary=false) {
-  const button=node("button",`button ${primary?"primary":"quiet"}`,text); button.type="button"; button.addEventListener("click",handler); return button;
+function action(text, handler, primary = false) {
+  const button = node("button", `button ${primary ? "primary" : "quiet"}`, text);
+  button.type = "button";
+  button.addEventListener("click", handler);
+  return button;
 }
-function empty(text,button) {
-  const box=node("div","empty-state"); box.append(node("p",null,text)); if (button) box.append(button); return box;
+function empty(text, button) {
+  const box = node("div", "empty-state");
+  box.append(node("p", null, text));
+  if (button) box.append(button);
+  return box;
 }
 function availability(member) {
-  if ((member.details_eligible ?? member.level>=10)===false) return "Dettagli disponibili dal livello 10";
+  if ((member.details_eligible ?? member.level >= 10) === false) return "Dettagli disponibili dal livello 10";
   if (!member.freshness?.professions && !member.freshness?.equipment) return "Dettagli temporaneamente non disponibili";
   return null;
 }
-function skillList(professions,known) {
-  const list=node("div","skill-list");
-  if (!professions?.length) { list.append(node("span","muted",known?"Nessuna professione rilevata":"Punteggi non disponibili")); return list; }
-  for (const p of professions) { const chip=node("span","skill");chip.append(professionIcon(p),node('span',null,professionName(p)),node("strong",null,score(p)));list.append(chip); }
+function skillList(professions, known) {
+  const list = node("div", "skill-list");
+  if (!professions?.length) {
+    list.append(node("span", "muted", known ? "Nessuna professione rilevata" : "Punteggi non disponibili"));
+    return list;
+  }
+  for (const p of professions) {
+    const chip = node("span", "skill");
+    chip.append(professionIcon(p), node("span", null, professionName(p)), node("strong", null, score(p)));
+    list.append(chip);
+  }
   return list;
 }
-function gameIcon(kind,id,label,fallback='?') {
-  const box=node('span',`game-icon ${kind}-icon`,fallback);box.setAttribute('role','img');box.setAttribute('aria-label',label);
-  const allowed=kind==='class'?Object.hasOwn(ENGLISH_CLASSES,id):kind==='profession'?Object.hasOwn(ENGLISH_PROFESSIONS,id):kind==='race'?/^(1|2|3|4|5|6|7|8|95)-(male|female)$/.test(String(id)):false;
-  if(allowed){const img=node('img');img.src=`assets/game/${kind}-${id}.jpg`;img.alt='';img.width=56;img.height=56;img.loading='lazy';img.addEventListener('error',()=>img.remove(),{once:true});box.append(img);}
+function gameIcon(kind, id, label, fallback = "?") {
+  const box = node("span", `game-icon ${kind}-icon`, fallback);
+  box.setAttribute("role", "img");
+  box.setAttribute("aria-label", label);
+  const allowed =
+    kind === "class"
+      ? Object.hasOwn(ENGLISH_CLASSES, id)
+      : kind === "profession"
+        ? Object.hasOwn(ENGLISH_PROFESSIONS, id)
+        : kind === "race"
+          ? /^(1|2|3|4|5|6|7|8|95)-(male|female)$/.test(String(id))
+          : false;
+  if (allowed) {
+    const img = node("img");
+    img.src = `assets/game/${kind}-${id}.jpg`;
+    img.alt = "";
+    img.width = 56;
+    img.height = 56;
+    img.loading = "lazy";
+    img.addEventListener("error", () => img.remove(), { once: true });
+    box.append(img);
+  }
   return box;
 }
-function professionIcon(p){return gameIcon('profession',p.id||LEGACY_NAMES[p.name],professionName(p),'⚒');}
-function equipmentIcon(item){const box=gameIcon('equipment',null,'Equipaggiamento','◇'),url=state.data?.item_icons?.[item.item_id]?.url;if(typeof url==='string'&&/^https:\/\/render\.worldofwarcraft\.com\/forever-eu\/icons\/56\/\d+\.jpg$/.test(url)){const img=node('img');img.src=url;img.alt='';img.width=40;img.height=40;img.loading='lazy';img.referrerPolicy='no-referrer';img.addEventListener('error',()=>img.remove(),{once:true});box.append(img);}return box;}
-function characterIcon(member){const race=member?.race,gender=member?.gender?.type?.toLowerCase();return race&&gender?gameIcon('race',`${race.id}-${gender}`,race.name||'Razza','◈'):gameIcon('class',member?.class?.id,ENGLISH_CLASSES[member?.class?.id]||'Personaggio','◈');}
-function identityIcons(member){const box=node('div','identity-icons');box.append(member.race&&member.gender?characterIcon(member):gameIcon('race',null,'Razza non disponibile','?'),gameIcon('class',member.class?.id,ENGLISH_CLASSES[member.class?.id]||'Classe','◈'));return box;}
-function classDescription(member){const spec=member.specialization;return [ENGLISH_CLASSES[member.class?.id]||member.class?.name||'Classe non disponibile',spec?.verified===true?spec.name:null].filter(Boolean).join(' · ');}
-function reliableXP(member){const xp=member.experience;return xp?.verified===true&&xp.level===member.level&&numeric(xp.current)&&numeric(xp.max)&&xp.current>=0&&xp.max>0&&xp.current<=xp.max?xp:null;}
-function characterCard(member,label="",featured=false,controls=true,compact=false) {
-  const card=node("article",`character-card${featured?" featured":""}`);card.dataset.memberId=String(member.id);
-  card.style.setProperty("--class-color",Object.hasOwn(ENGLISH_CLASSES,member.class?.id)&&/^#[0-9a-f]{6}$/i.test(member.class?.color||"")?member.class.color:"var(--line)");
-  if(compact)card.classList.add("home-compact");
-  const top=node("div","character-top"),identity=node("div","identity");
-  if(label) identity.append(node("span","card-label",label));
-  identity.append(node("h3","character-name",member.name),identityIcons(member),node("p","class-name",classDescription(member)));
-  const level=node("div","level");level.append(node("small",null,"Livello"),document.createTextNode(String(member.level??"—")));if(compact){const professions=node('div','compact-professions');for(const p of member.primary_professions||[]){const row=node('div','compact-profession'),value=node('span',null,numeric(p.current)?String(p.current):'?');if(!numeric(p.current))value.setAttribute('aria-label','Punteggio non disponibile');row.append(professionIcon(p),value);professions.append(row);}if(!professions.childElementCount)professions.append(node('span','muted',member.freshness?.professions?'Nessuna':'?'));level.append(professions);}top.append(identity,level);
-  card.append(top);const xp=reliableXP(member);if(xp){const bar=node('progress');bar.max=xp.max;bar.value=xp.current;bar.setAttribute('aria-label','Esperienza del livello attuale');const wrap=node('div','xp-row');wrap.append(bar,node('span',null,`${Math.floor(xp.current/xp.max*100)}% XP`));card.append(wrap);}
-  if(featured&&!compact)card.append(skillList(member.primary_professions,!!member.freshness?.professions));
-  const notice=availability(member);if(notice)card.append(node("p","availability",notice));
-  if(controls){const personal=featured&&['home','characters'].includes(state.route);const button=action(`Dettagli di ${member.name}`,()=>{if(personal){state.personalDetails=!state.personalDetails;navigate('characters');renderPersonal();$('#personal-details').scrollIntoView({block:'nearest'});}else openCharacter(member);});button.dataset.characterId=String(member.id);if(personal){button.setAttribute('aria-expanded',String(!!state.personalDetails));button.setAttribute('aria-controls','personal-details');}card.append(button);}
+function professionIcon(p) {
+  return gameIcon("profession", p.id || LEGACY_NAMES[p.name], professionName(p), "⚒");
+}
+function equipmentIcon(item) {
+  const box = gameIcon("equipment", null, "Equipaggiamento", "◇"),
+    url = state.data?.item_icons?.[item.item_id]?.url;
+  if (
+    typeof url === "string" &&
+    /^https:\/\/render\.worldofwarcraft\.com\/forever-eu\/icons\/56\/\d+\.jpg$/.test(url)
+  ) {
+    const img = node("img");
+    img.src = url;
+    img.alt = "";
+    img.width = 40;
+    img.height = 40;
+    img.loading = "lazy";
+    img.referrerPolicy = "no-referrer";
+    img.addEventListener("error", () => img.remove(), { once: true });
+    box.append(img);
+  }
+  return box;
+}
+function characterIcon(member) {
+  const race = member?.race,
+    gender = member?.gender?.type?.toLowerCase();
+  return race && gender
+    ? gameIcon("race", `${race.id}-${gender}`, race.name || "Razza", "◈")
+    : gameIcon("class", member?.class?.id, ENGLISH_CLASSES[member?.class?.id] || "Personaggio", "◈");
+}
+function identityIcons(member) {
+  const box = node("div", "identity-icons");
+  box.append(
+    member.race && member.gender ? characterIcon(member) : gameIcon("race", null, "Razza non disponibile", "?"),
+    gameIcon("class", member.class?.id, ENGLISH_CLASSES[member.class?.id] || "Classe", "◈"),
+  );
+  return box;
+}
+function classDescription(member) {
+  const spec = member.specialization;
+  return [
+    ENGLISH_CLASSES[member.class?.id] || member.class?.name || "Classe non disponibile",
+    spec?.verified === true ? spec.name : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+function reliableXP(member) {
+  const xp = member.experience;
+  return xp?.verified === true &&
+    xp.level === member.level &&
+    numeric(xp.current) &&
+    numeric(xp.max) &&
+    xp.current >= 0 &&
+    xp.max > 0 &&
+    xp.current <= xp.max
+    ? xp
+    : null;
+}
+function characterCard(member, label = "", featured = false, controls = true, compact = false) {
+  const card = node("article", `character-card${featured ? " featured" : ""}`);
+  card.dataset.memberId = String(member.id);
+  card.style.setProperty(
+    "--class-color",
+    Object.hasOwn(ENGLISH_CLASSES, member.class?.id) && /^#[0-9a-f]{6}$/i.test(member.class?.color || "")
+      ? member.class.color
+      : "var(--line)",
+  );
+  if (compact) card.classList.add("home-compact");
+  const top = node("div", "character-top"),
+    identity = node("div", "identity");
+  if (label) identity.append(node("span", "card-label", label));
+  identity.append(
+    node("h3", "character-name", member.name),
+    identityIcons(member),
+    node("p", "class-name", classDescription(member)),
+  );
+  const level = node("div", "level");
+  level.append(node("small", null, "Livello"), document.createTextNode(String(member.level ?? "—")));
+  if (compact) {
+    const professions = node("div", "compact-professions");
+    for (const p of member.primary_professions || []) {
+      const row = node("div", "compact-profession"),
+        value = node("span", null, numeric(p.current) ? String(p.current) : "?");
+      if (!numeric(p.current)) value.setAttribute("aria-label", "Punteggio non disponibile");
+      row.append(professionIcon(p), value);
+      professions.append(row);
+    }
+    if (!professions.childElementCount)
+      professions.append(node("span", "muted", member.freshness?.professions ? "Nessuna" : "?"));
+    level.append(professions);
+  }
+  top.append(identity, level);
+  card.append(top);
+  const xp = reliableXP(member);
+  if (xp) {
+    const bar = node("progress");
+    bar.max = xp.max;
+    bar.value = xp.current;
+    bar.setAttribute("aria-label", "Esperienza del livello attuale");
+    const wrap = node("div", "xp-row");
+    wrap.append(bar, node("span", null, `${Math.floor((xp.current / xp.max) * 100)}% XP`));
+    card.append(wrap);
+  }
+  if (featured && !compact) card.append(skillList(member.primary_professions, !!member.freshness?.professions));
+  const notice = availability(member);
+  if (notice) card.append(node("p", "availability", notice));
+  if (controls) {
+    const personal = featured && ["home", "characters"].includes(state.route);
+    const button = action(`Dettagli di ${member.name}`, () => {
+      if (personal) {
+        state.personalDetails = !state.personalDetails;
+        navigate("characters");
+        renderPersonal();
+        $("#personal-details").scrollIntoView({ block: "nearest" });
+      } else openCharacter(member);
+    });
+    button.dataset.characterId = String(member.id);
+    if (personal) {
+      button.setAttribute("aria-expanded", String(!!state.personalDetails));
+      button.setAttribute("aria-controls", "personal-details");
+    }
+    card.append(button);
+  }
   return card;
 }
 function characterDetails(member) {
-  const content=node('div','character-details');
-  const notice=availability(member);if(notice)content.append(node("p","availability",notice));
-  for(const [key,title] of [["primary_professions","Professioni primarie"],["secondary_professions","Professioni secondarie"]]) {
-    const section=node("section","detail-section");section.append(node("h3",null,title));
-    if(!member[key]?.length)section.append(node('p','muted',member.freshness?.professions?'Nessuna professione rilevata':'Punteggi non disponibili'));
-    for(const p of member[key]||[]){const row=node('div','profession-detail'),body=node('div');body.append(node('strong',null,professionName(p)),node('span','skill-score',score(p)));if(numeric(p.current)&&numeric(p.max)&&p.max>0&&p.current>=0&&p.current<=p.max){const bar=node('progress');bar.max=p.max;bar.value=p.current;bar.setAttribute('aria-label',`${professionName(p)} · ${score(p)}`);body.append(bar);}row.append(professionIcon(p),body);section.append(row);}
-    section.append(node("small","freshness",freshLabel(member.freshness?.professions)));content.append(section);
+  const content = node("div", "character-details");
+  const notice = availability(member);
+  if (notice) content.append(node("p", "availability", notice));
+  for (const [key, title] of [
+    ["primary_professions", "Professioni primarie"],
+    ["secondary_professions", "Professioni secondarie"],
+  ]) {
+    const section = node("section", "detail-section");
+    section.append(node("h3", null, title));
+    if (!member[key]?.length)
+      section.append(
+        node("p", "muted", member.freshness?.professions ? "Nessuna professione rilevata" : "Punteggi non disponibili"),
+      );
+    for (const p of member[key] || []) {
+      const row = node("div", "profession-detail"),
+        body = node("div");
+      body.append(node("strong", null, professionName(p)), node("span", "skill-score", score(p)));
+      if (numeric(p.current) && numeric(p.max) && p.max > 0 && p.current >= 0 && p.current <= p.max) {
+        const bar = node("progress");
+        bar.max = p.max;
+        bar.value = p.current;
+        bar.setAttribute("aria-label", `${professionName(p)} · ${score(p)}`);
+        body.append(bar);
+      }
+      row.append(professionIcon(p), body);
+      section.append(row);
+    }
+    section.append(node("small", "freshness", freshLabel(member.freshness?.professions)));
+    content.append(section);
   }
-  const gear=node("section","detail-section");gear.append(node("h3",null,"Equipaggiamento"));
-  if(member.equipment?.length) {
-    const list=node("ul","equipment-list");
-    const slots={HEAD:"Head",NECK:"Neck",SHOULDER:"Shoulder",CHEST:"Chest",BACK:"Back",WRIST:"Wrist",HANDS:"Hands",WAIST:"Waist",LEGS:"Legs",FEET:"Feet",MAIN_HAND:"Main Hand",OFF_HAND:"Off Hand",RANGED:"Ranged",SHIRT:"Shirt",TABARD:"Tabard",FINGER_1:"Finger 1",FINGER_2:"Finger 2",TRINKET_1:"Trinket 1",TRINKET_2:"Trinket 2"};
-    for(const item of member.equipment) {const row=node("li"),body=node('div');body.append(node('small',null,slots[item.slot]||item.slot),node('strong',null,item.name&&!/^Item #/.test(item.name)?item.name:'Nome oggetto non disponibile'));if(numeric(item.item_level))body.append(node('small',null,`Livello oggetto ${item.item_level}`));row.append(equipmentIcon(item),body);list.append(row);}gear.append(list);
-  } else gear.append(node("p","muted",Array.isArray(member.equipment)&&member.freshness?.equipment?"Nessun oggetto equipaggiato rilevato.":"Equipaggiamento non disponibile dalla fonte."));
-  gear.append(node("small","freshness",freshLabel(member.freshness?.equipment)));content.append(gear);
-  const progress=node("section","detail-section");progress.append(node("h3",null,"Progressi osservati · ultimi 7 giorni"));
-  renderFeed(progress,gainEvents(state.data).filter(e=>String(e.member_id)===String(member.id)),"Nessun incremento osservato nel periodo.",false);content.append(progress);
+  const gear = node("section", "detail-section");
+  gear.append(node("h3", null, "Equipaggiamento"));
+  if (member.equipment?.length) {
+    const list = node("ul", "equipment-list");
+    const slots = {
+      HEAD: "Head",
+      NECK: "Neck",
+      SHOULDER: "Shoulder",
+      CHEST: "Chest",
+      BACK: "Back",
+      WRIST: "Wrist",
+      HANDS: "Hands",
+      WAIST: "Waist",
+      LEGS: "Legs",
+      FEET: "Feet",
+      MAIN_HAND: "Main Hand",
+      OFF_HAND: "Off Hand",
+      RANGED: "Ranged",
+      SHIRT: "Shirt",
+      TABARD: "Tabard",
+      FINGER_1: "Finger 1",
+      FINGER_2: "Finger 2",
+      TRINKET_1: "Trinket 1",
+      TRINKET_2: "Trinket 2",
+    };
+    for (const item of member.equipment) {
+      const row = node("li"),
+        body = node("div");
+      body.append(
+        node("small", null, slots[item.slot] || item.slot),
+        node("strong", null, item.name && !/^Item #/.test(item.name) ? item.name : "Nome oggetto non disponibile"),
+      );
+      if (numeric(item.item_level)) body.append(node("small", null, `Livello oggetto ${item.item_level}`));
+      row.append(equipmentIcon(item), body);
+      list.append(row);
+    }
+    gear.append(list);
+  } else
+    gear.append(
+      node(
+        "p",
+        "muted",
+        Array.isArray(member.equipment) && member.freshness?.equipment
+          ? "Nessun oggetto equipaggiato rilevato."
+          : "Equipaggiamento non disponibile dalla fonte.",
+      ),
+    );
+  gear.append(node("small", "freshness", freshLabel(member.freshness?.equipment)));
+  content.append(gear);
+  const progress = node("section", "detail-section");
+  progress.append(node("h3", null, "Progressi osservati · ultimi 7 giorni"));
+  renderFeed(
+    progress,
+    gainEvents(state.data).filter((e) => String(e.member_id) === String(member.id)),
+    "Nessun incremento osservato nel periodo.",
+    false,
+  );
+  content.append(progress);
   return content;
 }
 function openCharacter(member) {
-  const content=$('#dialog-content');content.replaceChildren();const title=node('h2',null,`Dettagli di ${member.name}`);title.id='dialog-title';content.append(title,characterCard(member,'',true,false),characterDetails(member));$('#character-dialog').showModal();
+  const content = $("#dialog-content");
+  content.replaceChildren();
+  const title = node("h2", null, `Dettagli di ${member.name}`);
+  title.id = "dialog-title";
+  content.append(title, characterCard(member, "", true, false), characterDetails(member));
+  $("#character-dialog").showModal();
 }
-function renderFeed(target,events,emptyText,replace=true) {
-  if(replace)target.replaceChildren();
-  if(!events.length){target.append(empty(emptyText));return;}
-  const list=node("div","feed");let day=null;
-  for(const event of events){
-    const eventDay=romeDay(event.observed_at);
-    if(eventDay!==day){list.append(node("h3","feed-day",new Intl.DateTimeFormat("it-IT",{timeZone:"Europe/Rome",weekday:"long",day:"numeric",month:"long"}).format(new Date(event.observed_at))));day=eventDay;}
-    const row=node("article","feed-item"),body=node("div");
-    const member=state.data.members.find(m=>String(m.id)===String(event.member_id));row.append(characterIcon(member));
-    const description=node("p");description.append(node("strong",null,event.member_name||"Personaggio"),document.createTextNode(` · ${event.kind==="level"?"Livello":professionName({id:event.detail?.profession_id,name:event.detail?.profession})} `),node("span","change-score",`${event.before} → ${event.after}`));
-    body.append(description,node("small",null,event.detail?.observed_since?`Variazione osservata tra ${formatDate(event.detail.observed_since)} e ${formatDate(event.observed_at)}`:`Variazione tra scansioni, osservata il ${formatDate(event.observed_at)}`));const gain=node('span','gain-icon');gain.setAttribute('aria-hidden','true');if(event.kind!=='level')gain.append(professionIcon({id:event.detail?.profession_id||event.kind.split(':')[1],name:event.detail?.profession}));gain.append(node('span','gain-arrow','↑'));row.append(body,gain);list.append(row);
-  }target.append(list);
+function renderFeed(target, events, emptyText, replace = true) {
+  if (replace) target.replaceChildren();
+  if (!events.length) {
+    target.append(empty(emptyText));
+    return;
+  }
+  const list = node("div", "feed");
+  let day = null;
+  for (const event of events) {
+    const eventDay = romeDay(event.observed_at);
+    if (eventDay !== day) {
+      list.append(
+        node(
+          "h3",
+          "feed-day",
+          new Intl.DateTimeFormat("it-IT", {
+            timeZone: "Europe/Rome",
+            weekday: "long",
+            day: "numeric",
+            month: "long",
+          }).format(new Date(event.observed_at)),
+        ),
+      );
+      day = eventDay;
+    }
+    const row = node("article", "feed-item"),
+      body = node("div");
+    const member = state.data.members.find((m) => String(m.id) === String(event.member_id));
+    row.append(characterIcon(member));
+    const description = node("p");
+    description.append(
+      node("strong", null, event.member_name || "Personaggio"),
+      document.createTextNode(
+        ` · ${event.kind === "level" ? "Livello" : professionName({ id: event.detail?.profession_id, name: event.detail?.profession })} `,
+      ),
+      node("span", "change-score", `${event.before} → ${event.after}`),
+    );
+    body.append(
+      description,
+      node(
+        "small",
+        null,
+        event.detail?.observed_since
+          ? `Variazione osservata tra ${formatDate(event.detail.observed_since)} e ${formatDate(event.observed_at)}`
+          : `Variazione tra scansioni, osservata il ${formatDate(event.observed_at)}`,
+      ),
+    );
+    const gain = node("span", "gain-icon");
+    gain.setAttribute("aria-hidden", "true");
+    if (event.kind !== "level")
+      gain.append(
+        professionIcon({ id: event.detail?.profession_id || event.kind.split(":")[1], name: event.detail?.profession }),
+      );
+    gain.append(node("span", "gain-arrow", "↑"));
+    row.append(body, gain);
+    list.append(row);
+  }
+  target.append(list);
 }
-function filterGuildEvents(events,{query='',levels=true,professions=true}={}){const name=query.trim().toLocaleLowerCase();return events.filter(e=>(e.member_name||'').toLocaleLowerCase().includes(name)&&((e.kind==='level'&&levels)||(e.kind?.startsWith('profession:')&&professions)));}
-function resetNewsFilters(){ $('#news-search').value='';$('#news-levels').checked=true;$('#news-professions').checked=true; }
-function renderNews(){
- const events=gainEvents(state.data),query=$('#news-search').value,levels=$('#news-levels').checked,professions=$('#news-professions').checked;
- $('#news-last-change').textContent=events.length?'Ultima variazione rilevata il '+formatDate(events[0].observed_at):'Nessuna variazione ancora rilevata.';
- const filtered=filterGuildEvents(events,{query,levels,professions}),target=$('#guild-feed');
- $('#news-filter-status').textContent=!levels&&!professions?'Attiva almeno un tipo di variazione.':filtered.length+' variazioni osservate';
- if(!levels&&!professions||!filtered.length){const message=!levels&&!professions?'Attiva Livello PG o Livello professione per vedere le variazioni.':events.length?'Nessuna variazione corrisponde ai filtri.':state.data.history?.has_comparison?'Nessun incremento osservato negli ultimi sette giorni.':'Storico insufficiente: la prima osservazione stabilisce il punto di partenza.';target.replaceChildren(empty(message,action('Ripristina filtri',()=>{resetNewsFilters();renderNews();$('#news-search').focus();})));return;}
- renderFeed(target,filtered,'');
+function filterGuildEvents(events, { query = "", levels = true, professions = true } = {}) {
+  const name = query.trim().toLocaleLowerCase();
+  return events.filter(
+    (e) =>
+      (e.member_name || "").toLocaleLowerCase().includes(name) &&
+      ((e.kind === "level" && levels) || (e.kind?.startsWith("profession:") && professions)),
+  );
 }
-function latestProfessionObservation(data){const values=(data.members||[]).filter(m=>Array.isArray(m.primary_professions)||Array.isArray(m.secondary_professions)).map(m=>m.freshness?.professions).filter(v=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&Date.parse(v)<=Date.now()+300000);return values.sort((a,b)=>Date.parse(b)-Date.parse(a))[0]||null;}
-function professionObservationStatus(value,data,now=Date.now()){if(!value||!Number.isFinite(Date.parse(value)))return 'Osservazione non disponibile';return Date.parse(value)<Date.parse(data.last_success_at)||now-Date.parse(value)>6*3600000?'Dato non aggiornato':'';}
+function resetNewsFilters() {
+  $("#news-search").value = "";
+  $("#news-levels").checked = true;
+  $("#news-professions").checked = true;
+}
+function renderNews() {
+  const events = gainEvents(state.data),
+    query = $("#news-search").value,
+    levels = $("#news-levels").checked,
+    professions = $("#news-professions").checked;
+  $("#news-last-change").textContent = events.length
+    ? "Ultima variazione rilevata il " + formatDate(events[0].observed_at)
+    : "Nessuna variazione ancora rilevata.";
+  const filtered = filterGuildEvents(events, { query, levels, professions }),
+    target = $("#guild-feed");
+  $("#news-filter-status").textContent =
+    !levels && !professions ? "Attiva almeno un tipo di variazione." : filtered.length + " variazioni osservate";
+  if ((!levels && !professions) || !filtered.length) {
+    const message =
+      !levels && !professions
+        ? "Attiva Livello PG o Livello professione per vedere le variazioni."
+        : events.length
+          ? "Nessuna variazione corrisponde ai filtri."
+          : state.data.history?.has_comparison
+            ? "Nessun incremento osservato negli ultimi sette giorni."
+            : "Storico insufficiente: la prima osservazione stabilisce il punto di partenza.";
+    target.replaceChildren(
+      empty(
+        message,
+        action("Ripristina filtri", () => {
+          resetNewsFilters();
+          renderNews();
+          $("#news-search").focus();
+        }),
+      ),
+    );
+    return;
+  }
+  renderFeed(target, filtered, "");
+}
+function latestProfessionObservation(data) {
+  const values = (data.members || [])
+    .filter((m) => Array.isArray(m.primary_professions) || Array.isArray(m.secondary_professions))
+    .map((m) => m.freshness?.professions)
+    .filter((v) => typeof v === "string" && Number.isFinite(Date.parse(v)) && Date.parse(v) <= Date.now() + 300000);
+  return values.sort((a, b) => Date.parse(b) - Date.parse(a))[0] || null;
+}
+function professionObservationStatus(value, data, now = Date.now()) {
+  if (!value || !Number.isFinite(Date.parse(value))) return "Osservazione non disponibile";
+  return Date.parse(value) < Date.parse(data.last_success_at) || now - Date.parse(value) > 6 * 3600000
+    ? "Dato non aggiornato"
+    : "";
+}
 function renderHome() {
-  const data=state.data, main=personalMain(data,state.selection),selected=main?[main]:[];
-  $("#onboarding").hidden=state.selection.dismissed||state.selection.ids.length>0;
-  $("#home-main").replaceChildren(main?characterCard(main,"Personaggio visualizzato",true,true,true):empty(state.selection.ids.length?"I personaggi selezionati non sono nel roster attuale.":"Scegli il personaggio da visualizzare.",action("Cambia personaggio",()=>openEditor(),true)));
-  const personalEvents=todayChanges(data).filter(e=>String(main?.id)===String(e.member_id));
-  const message=!selected.length?"Seleziona i tuoi personaggi per vedere i loro progressi di oggi.":!data.history?.has_comparison?"Storico insufficiente: la prima osservazione stabilisce il punto di partenza.":"Nessun incremento osservato oggi per il personaggio visualizzato.";
-  renderFeed($("#today-feed"),personalEvents,message);
+  const data = state.data,
+    main = personalMain(data, state.selection),
+    selected = main ? [main] : [];
+  $("#onboarding").hidden = state.selection.dismissed || state.selection.ids.length > 0;
+  $("#home-main").replaceChildren(
+    main
+      ? characterCard(main, "Personaggio visualizzato", true, true, true)
+      : empty(
+          state.selection.ids.length
+            ? "I personaggi selezionati non sono nel roster attuale."
+            : "Scegli il personaggio da visualizzare.",
+          action("Cambia personaggio", () => openEditor(), true),
+        ),
+  );
+  const personalEvents = todayChanges(data).filter((e) => String(main?.id) === String(e.member_id));
+  const message = !selected.length
+    ? "Seleziona i tuoi personaggi per vedere i loro progressi di oggi."
+    : !data.history?.has_comparison
+      ? "Storico insufficiente: la prima osservazione stabilisce il punto di partenza."
+      : "Nessun incremento osservato oggi per il personaggio visualizzato.";
+  renderFeed($("#today-feed"), personalEvents, message);
 }
 function renderPersonal() {
-  const target=$("#selected-characters");target.replaceChildren();
-  const selected=personalMembers(state.data,state.selection.ids),main=personalMain(state.data,state.selection);
-  if(main)target.append(characterCard(main,"Personaggio visualizzato",true));
-  else target.append(empty("Scegli un personaggio verificato prima di prenotare. Puoi proporre anche senza prenotare."));
-  $("#edit-selection").textContent=selected.length?"Cambia personaggio":"Quale personaggio vuoi vedere?";
-  $("#preference-status").textContent=state.preferenceError||(ACCOUNT_MODE&&shared.me?"Preferenze sincronizzate con il tuo account Battle.net.":state.storageError?"Il browser non consente il salvataggio. La selezione funziona per questa visita.":selected.length<state.selection.ids.length?"Alcuni personaggi salvati non sono più nel roster; puoi aggiornare la selezione.":"Selezione salvata soltanto in questo browser.");
-  $("#selection-form").hidden=!state.editorOpen;
-  const details=$('#personal-details');details.hidden=!main||!state.personalDetails;details.replaceChildren();if(main&&state.personalDetails)details.append(characterDetails(main));
+  const target = $("#selected-characters");
+  target.replaceChildren();
+  const selected = personalMembers(state.data, state.selection.ids),
+    main = personalMain(state.data, state.selection);
+  if (main) target.append(characterCard(main, "Personaggio visualizzato", true));
+  else
+    target.append(empty("Scegli un personaggio verificato prima di prenotare. Puoi proporre anche senza prenotare."));
+  $("#edit-selection").textContent = selected.length ? "Cambia personaggio" : "Quale personaggio vuoi vedere?";
+  $("#preference-status").textContent =
+    state.preferenceError ||
+    (ACCOUNT_MODE && shared.me
+      ? "Preferenze sincronizzate con il tuo account Battle.net."
+      : state.storageError
+        ? "Il browser non consente il salvataggio. La selezione funziona per questa visita."
+        : selected.length < state.selection.ids.length
+          ? "Alcuni personaggi salvati non sono più nel roster; puoi aggiornare la selezione."
+          : "Selezione salvata soltanto in questo browser.");
+  $("#selection-form").hidden = !state.editorOpen;
+  const details = $("#personal-details");
+  details.hidden = !main || !state.personalDetails;
+  details.replaceChildren();
+  if (main && state.personalDetails) details.append(characterDetails(main));
 }
 function updateMainOptions(preferred) {
-  const ids=[...document.querySelectorAll('#selection-options input:checked')].map(input=>input.value);
-  const members=personalMembers(state.data,ids),select=$("#main-choice");
-  const keep=preferred||(state.draftMainTouched?select.value:undefined);select.replaceChildren();
-  if(!members.length){const option=node("option",null,"Seleziona prima i personaggi");option.value="";select.append(option);select.disabled=true;return;}
-  select.disabled=false;
-  for(const member of members){const option=node("option",null,`${member.name} · livello ${member.level}`);option.value=String(member.id);select.append(option);}
-  select.value=members.some(m=>String(m.id)===keep)?keep:String(members[0].id);
+  const ids = [...document.querySelectorAll("#selection-options input:checked")].map((input) => input.value);
+  const members = personalMembers(state.data, ids),
+    select = $("#main-choice");
+  const keep = preferred || (state.draftMainTouched ? select.value : undefined);
+  select.replaceChildren();
+  if (!members.length) {
+    const option = node("option", null, "Seleziona prima i personaggi");
+    option.value = "";
+    select.append(option);
+    select.disabled = true;
+    return;
+  }
+  select.disabled = false;
+  for (const member of members) {
+    const option = node("option", null, `${member.name} · livello ${member.level}`);
+    option.value = String(member.id);
+    select.append(option);
+  }
+  select.value = members.some((m) => String(m.id) === keep) ? keep : String(members[0].id);
 }
 function openEditor() {
-  if(ACCOUNT_MODE&&!shared.me){navigate('account');return;}
-  state.editorOpen=true;state.draftMainTouched=!!state.selection.mainId;navigate("characters");
-  const options=$("#selection-options");options.replaceChildren();
-  for(const member of [...state.data.members].filter(m=>!ACCOUNT_MODE||shared.me?.character_ids.includes(String(m.id))).sort(nameOrder)) {
-    const label=node("label"),input=node("input");input.type="radio";input.value=String(member.id);input.name="characters";input.checked=String(personalMain(state.data,state.selection)?.id)===input.value;
-    input.addEventListener("change",()=>updateMainOptions());label.append(input,node("span",null,`${member.name} · livello ${member.level}`));options.append(label);
+  if (ACCOUNT_MODE && !shared.me) {
+    navigate("account");
+    return;
   }
-  updateMainOptions(state.selection.mainId);renderPersonal();options.querySelector("input")?.focus();
+  state.editorOpen = true;
+  state.draftMainTouched = !!state.selection.mainId;
+  navigate("characters");
+  const options = $("#selection-options");
+  options.replaceChildren();
+  for (const member of [...state.data.members]
+    .filter((m) => !ACCOUNT_MODE || shared.me?.character_ids.includes(String(m.id)))
+    .sort(nameOrder)) {
+    const label = node("label"),
+      input = node("input");
+    input.type = "radio";
+    input.value = String(member.id);
+    input.name = "characters";
+    input.checked = String(personalMain(state.data, state.selection)?.id) === input.value;
+    input.addEventListener("change", () => updateMainOptions());
+    label.append(input, node("span", null, `${member.name} · livello ${member.level}`));
+    options.append(label);
+  }
+  updateMainOptions(state.selection.mainId);
+  renderPersonal();
+  options.querySelector("input")?.focus();
 }
 function renderGuild() {
-  const target=$("#player-groups");target.replaceChildren();
-  const grouping=playerGroups(guildDisplayData(),state.mapping);
-  $("#mapping-status").hidden=!state.mappingError;$("#mapping-status").textContent=state.mappingError?"Le associazioni condivise non sono disponibili. I personaggi restano consultabili qui.":"";
-  for(const group of grouping.groups){if(!group.members.length)continue;const section=node('section','player-group');section.append(node('h2',null,group.nickname),characterCard(group.main||group.members[0]));target.append(section);}
-  const section=node('section','player-group');section.append(node('h2',null,'Personaggi da associare'));
-  if(grouping.unmapped.length){const cards=node('div','card-grid');for(const member of grouping.unmapped)cards.append(characterCard(member));section.append(cards);}else section.append(empty('Tutti i personaggi sono associati a un gruppo condiviso.'));target.append(section);
+  const target = $("#player-groups");
+  target.replaceChildren();
+  const grouping = playerGroups(guildDisplayData(), state.mapping);
+  $("#mapping-status").hidden = !state.mappingError;
+  $("#mapping-status").textContent = state.mappingError
+    ? "Le associazioni condivise non sono disponibili. I personaggi restano consultabili qui."
+    : "";
+  for (const group of grouping.groups) {
+    if (!group.members.length) continue;
+    const section = node("section", "player-group");
+    section.append(node("h2", null, group.nickname), characterCard(group.main || group.members[0]));
+    target.append(section);
+  }
+  const section = node("section", "player-group");
+  section.append(node("h2", null, "Personaggi da associare"));
+  if (grouping.unmapped.length) {
+    const cards = node("div", "card-grid");
+    for (const member of grouping.unmapped) cards.append(characterCard(member));
+    section.append(cards);
+  } else section.append(empty("Tutti i personaggi sono associati a un gruppo condiviso."));
+  target.append(section);
 }
 function renderCraftables(data) {
- const target=$('#craftable-results'),status=$('#craftable-search-status');target.replaceChildren();status.textContent='';
- if(!state.data||!Array.isArray(state.data.craftables)){target.append(empty('Ricette craftabili non disponibili. Aggiorna i dati del collector.'));return;}
- const visibleMembers=new Map(data.members.map(member=>[String(member.id),member]));
- const craftables=state.data.craftables.map(item=>({...item,crafters:(Array.isArray(item.crafters)?item.crafters:[]).filter(crafter=>visibleMembers.has(String(crafter.id)))})).filter(item=>item.crafters.length);
- const results=filterCraftables(craftables,$('#craftable-search').value);
- status.textContent=`${results.length} ${results.length===1?'ricetta trovata':'ricette trovate'}.`;
- if(!results.length){target.append(empty($('#craftable-search').value.trim()?'Nessun oggetto corrisponde alla ricerca.':'Nessuna ricetta craftabile rilevata.'));return;}
- const list=node('ul','craftable-list');
- for(const item of results){
-   const row=node('li','craftable-row'),identity=node('div','craftable-identity');
-   const craftedItem=item.crafted_item||{},displayName=craftedItem.name||item.name||`Recipe #${item.recipe_id}`,quality=ITEM_QUALITIES[craftedItem.quality];
-   const craftableName=node('strong','craftable-name',displayName);
-   if(quality){craftableName.dataset.quality=craftedItem.quality;craftableName.style.setProperty('--quality-color',quality.color);craftableName.title=quality.label;}
-   identity.append(craftableName,node('small','muted',item.profession||'Professione non disponibile'));
-   if(quality){const label=node('small','craftable-quality',quality.label);label.dataset.quality=craftedItem.quality;label.style.setProperty('--quality-color',quality.color);identity.append(label);}
-   if(Array.isArray(item.reagents)&&item.reagents.length){
-     const reagents=node('div','craftable-reagents-block');reagents.append(node('small','muted','Reagenti necessari'));
-     const reagentList=node('ul','craftable-reagents');
-     for(const reagent of item.reagents){
-       if(!Number.isSafeInteger(reagent?.quantity)||reagent.quantity<=0)continue;
-       const reagentName=typeof reagent.name==="string"&&reagent.name.trim()?reagent.name.trim():`Item #${reagent.item_id}`;
-       reagentList.append(node('li',null,`${reagent.quantity} × ${reagentName}`));
-     }
-     if(reagentList.childElementCount){reagents.append(reagentList);identity.append(reagents);}
-   }
-   const crafters=node('div','craftable-crafters');crafters.append(node('span','muted','Può creare: '));
-   item.crafters.forEach((crafter,index)=>{
-     if(index)crafters.append(document.createTextNode(', '));
-     const member=visibleMembers.get(String(crafter.id)),name=node('span','craftable-crafter',member?.name||crafter.name||String(crafter.id));
-     if(member?.class?.color)name.style.setProperty('--class-color',member.class.color);
-     crafters.append(name);
-   });
-   row.append(identity,crafters);list.append(row);
- }
- target.append(list);
+  const target = $("#craftable-results"),
+    status = $("#craftable-search-status");
+  target.replaceChildren();
+  status.textContent = "";
+  if (!state.data || !Array.isArray(state.data.craftables)) {
+    target.append(empty("Ricette craftabili non disponibili. Aggiorna i dati del collector."));
+    return;
+  }
+  const visibleMembers = new Map(data.members.map((member) => [String(member.id), member]));
+  const craftables = state.data.craftables
+    .map((item) => ({
+      ...item,
+      crafters: (Array.isArray(item.crafters) ? item.crafters : []).filter((crafter) =>
+        visibleMembers.has(String(crafter.id)),
+      ),
+    }))
+    .filter((item) => item.crafters.length);
+  const results = filterCraftables(craftables, $("#craftable-search").value);
+  status.textContent = `${results.length} ${results.length === 1 ? "ricetta trovata" : "ricette trovate"}.`;
+  if (!results.length) {
+    target.append(
+      empty(
+        $("#craftable-search").value.trim()
+          ? "Nessun oggetto corrisponde alla ricerca."
+          : "Nessuna ricetta craftabile rilevata.",
+      ),
+    );
+    return;
+  }
+  const list = node("ul", "craftable-list");
+  for (const item of results) {
+    const row = node("li", "craftable-row"),
+      identity = node("div", "craftable-identity");
+    const craftedItem = item.crafted_item || {},
+      displayName = craftedItem.name || item.name || `Recipe #${item.recipe_id}`,
+      quality = ITEM_QUALITIES[craftedItem.quality];
+    const craftableName = node("strong", "craftable-name", displayName);
+    if (quality) {
+      craftableName.dataset.quality = craftedItem.quality;
+      craftableName.style.setProperty("--quality-color", quality.color);
+      craftableName.title = quality.label;
+    }
+    identity.append(craftableName, node("small", "muted", item.profession || "Professione non disponibile"));
+    if (quality) {
+      const label = node("small", "craftable-quality", quality.label);
+      label.dataset.quality = craftedItem.quality;
+      label.style.setProperty("--quality-color", quality.color);
+      identity.append(label);
+    }
+    if (Array.isArray(item.reagents) && item.reagents.length) {
+      const reagents = node("div", "craftable-reagents-block");
+      reagents.append(node("small", "muted", "Reagenti necessari"));
+      const reagentList = node("ul", "craftable-reagents");
+      for (const reagent of item.reagents) {
+        if (!Number.isSafeInteger(reagent?.quantity) || reagent.quantity <= 0) continue;
+        const reagentName =
+          typeof reagent.name === "string" && reagent.name.trim() ? reagent.name.trim() : `Item #${reagent.item_id}`;
+        reagentList.append(node("li", null, `${reagent.quantity} × ${reagentName}`));
+      }
+      if (reagentList.childElementCount) {
+        reagents.append(reagentList);
+        identity.append(reagents);
+      }
+    }
+    const crafters = node("div", "craftable-crafters");
+    crafters.append(node("span", "muted", "Può creare: "));
+    item.crafters.forEach((crafter, index) => {
+      if (index) crafters.append(document.createTextNode(", "));
+      const member = visibleMembers.get(String(crafter.id)),
+        name = node("span", "craftable-crafter", member?.name || crafter.name || String(crafter.id));
+      if (member?.class?.color) name.style.setProperty("--class-color", member.class.color);
+      crafters.append(name);
+    });
+    row.append(identity, crafters);
+    list.append(row);
+  }
+  target.append(list);
 }
 function renderProfessions() {
-  const target=$('#profession-list');target.replaceChildren();const data=guildDisplayData();
+  const target = $("#profession-list");
+  target.replaceChildren();
+  const data = guildDisplayData();
   renderCraftables(data);
-  const latest=latestProfessionObservation(data);$('#profession-updated').textContent=latest?'Ultimo aggiornamento il '+formatDate(latest)+'. Le singole osservazioni possono essere precedenti.':'Osservazioni delle professioni non disponibili.';
-  $('#profession-coverage').textContent=data.members.some(m=>!m.freshness?.professions)?'Alcuni punteggi non sono disponibili. Un dato mancante non equivale a zero.':'';
-  for(const [key,title] of [['primary_professions','Professioni primarie'],['secondary_professions','Professioni secondarie']]){
-    const groups=professionGroups({...data,members:data.members.map(m=>({...m,[key==='primary_professions'?'secondary_professions':'primary_professions']:[]}))});
-    const section=node('section','profession-category');section.append(node('h2',null,title));
-    for(const group of groups){const row=node('article','profession-row'),identity=node('div','profession-identity');identity.append(professionIcon(group),node('h3',null,group.name));row.append(identity);const top=node('div','profession-top');
-      for(const person of group.people.slice(0,3)){const member=data.members.find(m=>String(m.id)===person.id),entry=node('div','profession-person');const button=characterPeek(member,`${person.name} \u00b7 ${score(person)} \u00b7 ${professionObservationStatus(person.observed_at,data)||'Punteggio osservato'}`),name=node('strong','profession-person-name',person.name);if(member?.class?.color)name.style.setProperty('--class-color',member.class.color);entry.append(button,name,node('strong','skill-score',score(person)),node('small','freshness',professionObservationStatus(person.observed_at,data)));top.append(entry);}
-      row.append(top);section.append(row);
-    }if(!groups.length)section.append(empty('Punteggi non ancora disponibili.'));target.append(section);
+  const latest = latestProfessionObservation(data);
+  $("#profession-updated").textContent = latest
+    ? "Ultimo aggiornamento il " + formatDate(latest) + ". Le singole osservazioni possono essere precedenti."
+    : "Osservazioni delle professioni non disponibili.";
+  $("#profession-coverage").textContent = data.members.some((m) => !m.freshness?.professions)
+    ? "Alcuni punteggi non sono disponibili. Un dato mancante non equivale a zero."
+    : "";
+  for (const [key, title] of [
+    ["primary_professions", "Professioni primarie"],
+    ["secondary_professions", "Professioni secondarie"],
+  ]) {
+    const groups = professionGroups({
+      ...data,
+      members: data.members.map((m) => ({
+        ...m,
+        [key === "primary_professions" ? "secondary_professions" : "primary_professions"]: [],
+      })),
+    });
+    const section = node("section", "profession-category");
+    section.append(node("h2", null, title));
+    for (const group of groups) {
+      const row = node("article", "profession-row"),
+        identity = node("div", "profession-identity");
+      identity.append(professionIcon(group), node("h3", null, group.name));
+      row.append(identity);
+      const top = node("div", "profession-top");
+      for (const person of group.people.slice(0, 3)) {
+        const member = data.members.find((m) => String(m.id) === person.id),
+          entry = node("div", "profession-person");
+        const button = characterPeek(
+            member,
+            `${person.name} \u00b7 ${score(person)} \u00b7 ${professionObservationStatus(person.observed_at, data) || "Punteggio osservato"}`,
+          ),
+          name = node("strong", "profession-person-name", person.name);
+        if (member?.class?.color) name.style.setProperty("--class-color", member.class.color);
+        entry.append(
+          button,
+          name,
+          node("strong", "skill-score", score(person)),
+          node("small", "freshness", professionObservationStatus(person.observed_at, data)),
+        );
+        top.append(entry);
+      }
+      row.append(top);
+      section.append(row);
+    }
+    if (!groups.length) section.append(empty("Punteggi non ancora disponibili."));
+    target.append(section);
   }
 }
 
-const ROUTE_LABELS={home:'Casa',characters:'Il mio piggì',news:'Cosa combiniamo',guild:'I ragazzi',professions:'Professioni',dungeons:'Istanzie',calendar:'Quando?',auction:'Smazzi',account:'Account Battle.net'};
-function renderHeader(){const entry=$('#bnet-entry'),signed=ACCOUNT_MODE&&shared.me;entry.textContent=signed?shared.me.display_name:'Connettiti a Battle.net';entry.title=entry.textContent;if(signed){entry.setAttribute('aria-expanded',String(!$('#account-dropdown').hidden));entry.setAttribute('aria-controls','account-dropdown');}else{entry.removeAttribute('aria-expanded');entry.removeAttribute('aria-controls');$('#account-dropdown').hidden=true;}}
-function setSidebar(open,{restoreFocus=false,focusMenu=false}={}){const nav=$('#main-navigation'),mobile=matchMedia('(max-width:700px)').matches;nav.hidden=!open;$('.app-layout').classList.toggle('sidebar-collapsed',!open);$('#sidebar-toggle').setAttribute('aria-expanded',String(open));$('#sidebar-toggle').setAttribute('aria-label',`${open?'Chiudi':'Apri'} La tua gilda · ${ROUTE_LABELS[state.route]}`);$('#navigation-backdrop').hidden=!open||!mobile;$('#content').inert=open&&mobile;if(open&&focusMenu)(nav.querySelector('[aria-current=page]')||nav.querySelector('a'))?.focus();if(!open&&restoreFocus)$('#sidebar-toggle').focus({preventScroll:true});}
-const shared={catalog:null,url:null,snapshot:null,me:null,credential:null,error:"",busy:false,pending:new Map(),authMode:ACCOUNT_MODE?'battlenet':'legacy',loginOutcome:null};
-const INVITE_KEY="guildbase.participant.session.v1";
-const auction={owner:null,ids:[],favorites:[],results:[],sequence:0,loading:false,searching:false,hasSearch:false,query:'',error:'',favoriteError:'',favoriteErrorId:null,favoriteVersion:0,searchStatus:'',pending:new Set()};
-const auctionIcons={queue:[],running:false};
-function formatCopper(value){if(!Number.isSafeInteger(value)||value<0)return 'Prezzo non disponibile';const parts=[],gold=Math.floor(value/10000),silver=Math.floor(value%10000/100),copper=value%100;if(gold)parts.push(gold+' gold');if(silver)parts.push(silver+' silver');if(copper||!parts.length)parts.push(copper+' copper');return parts.join(' ');}
-function copperParts(value){if(!Number.isSafeInteger(value)||value<0)return [];const values=[['gold',Math.floor(value/10000)],['silver',Math.floor(value%10000/100)],['copper',value%100]];return values.filter(([,n],i)=>n>0||(i===2&&value===0)).map(([name,amount])=>({name,amount}));}
-function coinPrice(value){const parts=copperParts(value),box=node('span','coin-price');if(!parts.length){box.textContent='Prezzo non disponibile';return box;}for(const part of parts){const amount=node('span','coin-amount',String(part.amount)),icon=node('span','coin-icon coin-'+part.name);icon.setAttribute('aria-hidden','true');amount.append(icon,node('span','sr-only',' '+part.name));box.append(amount,document.createTextNode(' '));}return box;}
-function auctionSnapshot(value){return new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(new Date(value));}
-const AUCTION_REQUEST_MS=35000;
-function requestWithinDeadline(operation,ms,controller=new AbortController()){
- let timer,onAbort;const timeout=new Promise((_,reject)=>{onAbort=()=>reject(Error('Richiesta interrotta.'));controller.signal.addEventListener('abort',onAbort,{once:true});if(controller.signal.aborted)onAbort();timer=setTimeout(()=>{reject(Error('Tempo di attesa esaurito. Riprova: gli ultimi prezzi noti restano disponibili.'));controller.abort();},ms);});
- return Promise.race([Promise.resolve().then(()=>operation(controller.signal)),timeout]).finally(()=>{clearTimeout(timer);controller.signal.removeEventListener('abort',onAbort);});
+const ROUTE_LABELS = {
+  home: "Casa",
+  characters: "Il mio piggì",
+  news: "Cosa combiniamo",
+  guild: "I ragazzi",
+  professions: "Professioni",
+  dungeons: "Istanzie",
+  calendar: "Quando?",
+  auction: "Smazzi",
+  account: "Account Battle.net",
+};
+function renderHeader() {
+  const entry = $("#bnet-entry"),
+    signed = ACCOUNT_MODE && shared.me;
+  entry.textContent = signed ? shared.me.display_name : "Connettiti a Battle.net";
+  entry.title = entry.textContent;
+  if (signed) {
+    entry.setAttribute("aria-expanded", String(!$("#account-dropdown").hidden));
+    entry.setAttribute("aria-controls", "account-dropdown");
+  } else {
+    entry.removeAttribute("aria-expanded");
+    entry.removeAttribute("aria-controls");
+    $("#account-dropdown").hidden = true;
+  }
 }
-function auctionApi(path,body,controller=new AbortController(),ms=AUCTION_REQUEST_MS){return requestWithinDeadline(signal=>api(path,body,shared.credential,signal),ms,controller);}
-function retainedAuctionQuotes(items,query=''){return items.map(m=>({...m,retained:true,retained_query:m.retained_query||query,stale:!!m.observed_at||m.stale}));}
-function validAuctionPayload(data){return Array.isArray(data?.favorite_ids)&&Array.isArray(data.items)&&data.items.every(m=>m&&Number.isSafeInteger(m.id)&&typeof m.name==='string'&&(m.observed_at==null||Number.isFinite(Date.parse(m.observed_at))));}
-function resetAuction(){auction.searchController?.abort();auction.owner=null;auction.sequence++;auction.ids=[];auction.favorites=[];auction.results=[];auction.error='';auction.favoriteError='';auction.searchStatus='';auction.loading=false;auction.searching=false;auction.hasSearch=false;auction.query='';auction.favoriteVersion++;auction.pending.clear();if(typeof document!=='undefined')$('#auction-search').value='';}
-async function pumpAuctionIcons(){
- if(auctionIcons.running)return;auctionIcons.running=true;
- while(auctionIcons.queue.length){const job=auctionIcons.queue.shift();if(!job.img.isConnected)continue;
-  await new Promise(resolve=>{job.img.onload=()=>{job.placeholder.hidden=true;job.img.hidden=false;resolve();};job.img.onerror=()=>{job.img.hidden=true;resolve();};job.img.src=shared.url+'/auction/icon/'+job.id;});
-  await new Promise(resolve=>setTimeout(resolve,1100));
- }auctionIcons.running=false;
+function setSidebar(open, { restoreFocus = false, focusMenu = false } = {}) {
+  const nav = $("#main-navigation"),
+    mobile = matchMedia("(max-width:700px)").matches;
+  nav.hidden = !open;
+  $(".app-layout").classList.toggle("sidebar-collapsed", !open);
+  $("#sidebar-toggle").setAttribute("aria-expanded", String(open));
+  $("#sidebar-toggle").setAttribute(
+    "aria-label",
+    `${open ? "Chiudi" : "Apri"} La tua gilda · ${ROUTE_LABELS[state.route]}`,
+  );
+  $("#navigation-backdrop").hidden = !open || !mobile;
+  $("#content").inert = open && mobile;
+  if (open && focusMenu) (nav.querySelector("[aria-current=page]") || nav.querySelector("a"))?.focus();
+  if (!open && restoreFocus) $("#sidebar-toggle").focus({ preventScroll: true });
 }
-function renderAuction(){
- const allowed=ACCOUNT_MODE&&shared.me;$('#auction-search').disabled=!allowed;$('#auction-submit').disabled=!allowed;$('#auction-refresh').disabled=!allowed||auction.loading;
- $('#auction-search-form').setAttribute('aria-busy',String(auction.searching));$('#auction-results').setAttribute('aria-busy',String(auction.searching));
- $('#auction-gate').replaceChildren();if(!allowed)$('#auction-gate').append(empty('Accedi con Battle.net con un personaggio verificato del roster per usare Smazzi.',action('Accedi con Battle.net',beginLogin,true)));
- $('#favorites-status').textContent=auction.error||(auction.loading?'Caricamento dei preferiti e dei prezzi…':!allowed?'Preferiti disponibili dopo l’accesso.':!auction.ids.length?'Nessun preferito. Cerca un oggetto e premi la stella per salvarlo.':'Preferiti sincronizzati con il tuo account.');
- $('#auction-write-status').textContent=auction.favoriteError;
- function list(target,items){target.replaceChildren();for(const item of items){
-  const card=node('article','auction-card');card.dataset.itemId=String(item.id);
-  const icon=node('div','auction-item-icon'),placeholder=node('span',null,'◇');placeholder.setAttribute('aria-hidden','true');icon.append(placeholder);
-  if(item.has_icon!==false){const img=node('img');img.alt='';img.width=48;img.height=48;img.hidden=true;img.referrerPolicy='no-referrer';icon.append(img);auctionIcons.queue.push({img,placeholder,id:item.id});}
-  const body=node('div','auction-item-body');body.append(node('h3',null,item.name),node('small','muted','ID '+item.id));if(target.id==='auction-results'&&item.retained_query&&item.retained_query!==auction.query)body.append(node('small','availability','Risultato precedente per '+item.retained_query));
-  if(item.kind==='empty')body.append(node('p','auction-price',item.stale?'Ultima disponibilità nota: nessuna inserzione.':'Nessuna inserzione nella rilevazione della fonte.'));
-  else{if(item.stale&&item.observed_at)body.append(node('p','availability','Ultimo prezzo noto'));const price=node('p','auction-price');price.append(coinPrice(item.copper));price.setAttribute('aria-label',formatCopper(item.copper)+' per oggetto');body.append(price);if(item.from_cache&&item.kind==='listed'&&!item.stale)body.append(node('small','freshness','Prezzo dalla cache condivisa'));}
-  body.append(node('p','muted',item.quantity===null||item.quantity===undefined?'Quantità non disponibile':'In vendita: '+item.quantity),node('small','freshness',item.observed_at?'Rilevato il '+auctionSnapshot(item.observed_at):'Rilevazione della fonte non disponibile'));
-  if(item.lookup_failed)body.append(node('p','availability','Fonte temporaneamente non disponibile. Riprova tra poco.'));
-  const saved=auction.ids.includes(item.id),button=action(saved?'★':'☆',()=>saveAuctionFavorite(item,!saved));button.classList.add('favorite-star');button.dataset.auctionToggle=String(item.id);button.setAttribute('aria-label',(saved?'Rimuovi dai preferiti: ':'Salva nei preferiti: ')+item.name);button.title=saved?'Salvato nei preferiti':'Salva nei preferiti';button.setAttribute('aria-pressed',String(saved));button.disabled=auction.pending.has(item.id);
-  if(auction.favoriteError&&auction.favoriteErrorId===item.id)body.append(node('p','availability',auction.favoriteError));card.append(icon,body,button);target.append(card);
- }}
- list($('#auction-favorites'),allowed?auction.favorites:[]);list($('#auction-results'),allowed?auction.results:[]);
- $('#auction-results-section').hidden=!allowed||!auction.hasSearch;$('#auction-search-status').textContent=auction.searchStatus;$('#auction-results-title').textContent=auction.query?'Risultati per “'+auction.query+'”':'Risultati';
- pumpAuctionIcons();
+const shared = {
+  catalog: null,
+  url: null,
+  snapshot: null,
+  me: null,
+  credential: null,
+  error: "",
+  busy: false,
+  pending: new Map(),
+  authMode: ACCOUNT_MODE ? "battlenet" : "legacy",
+  loginOutcome: null,
+};
+const INVITE_KEY = "guildbase.participant.session.v1";
+const auction = {
+  owner: null,
+  ids: [],
+  favorites: [],
+  results: [],
+  sequence: 0,
+  loading: false,
+  searching: false,
+  hasSearch: false,
+  query: "",
+  error: "",
+  favoriteError: "",
+  favoriteErrorId: null,
+  favoriteVersion: 0,
+  searchStatus: "",
+  pending: new Set(),
+};
+const auctionIcons = { queue: [], running: false };
+function formatCopper(value) {
+  if (!Number.isSafeInteger(value) || value < 0) return "Prezzo non disponibile";
+  const parts = [],
+    gold = Math.floor(value / 10000),
+    silver = Math.floor((value % 10000) / 100),
+    copper = value % 100;
+  if (gold) parts.push(gold + " gold");
+  if (silver) parts.push(silver + " silver");
+  if (copper || !parts.length) parts.push(copper + " copper");
+  return parts.join(" ");
 }
-async function openAuction(){if(!ACCOUNT_MODE||!shared.me){renderAuction();return;}if(auction.owner!==shared.me.account_id){resetAuction();auction.owner=shared.me.account_id;}await refreshAuction();}
-async function refreshAuction(){if(auction.loading)return;await loadAuctionFavorites();if(auction.hasSearch&&auction.query&&!auction.searching)await searchAuction(auction.query,++auction.sequence);}
-async function loadAuctionFavorites(){
- if(auction.loading||!shared.me||!ACCOUNT_MODE)return;const owner=shared.me.account_id,version=auction.favoriteVersion;auction.loading=true;auction.error='';renderAuction();
- try{const data=await auctionApi('/auction/favorites');if(!validAuctionPayload(data))throw Error('Risposta Smazzi non valida. Riprova.');if(shared.me?.account_id!==owner||version!==auction.favoriteVersion)return;auction.ids=data.favorite_ids;auction.favorites=data.items;auction.favoriteError='';}
- catch(error){if(shared.me?.account_id===owner){auction.favorites=retainedAuctionQuotes(auction.favorites);auction.error=error.message;}}
- finally{if(shared.me?.account_id===owner){auction.loading=false;renderAuction();}}
+function copperParts(value) {
+  if (!Number.isSafeInteger(value) || value < 0) return [];
+  const values = [
+    ["gold", Math.floor(value / 10000)],
+    ["silver", Math.floor((value % 10000) / 100)],
+    ["copper", value % 100],
+  ];
+  return values.filter(([, n], i) => n > 0 || (i === 2 && value === 0)).map(([name, amount]) => ({ name, amount }));
 }
-async function searchAuction(q,sequence){
- const owner=shared.me?.account_id;if(!owner||!ACCOUNT_MODE)return;
- auction.searchController?.abort();const controller=new AbortController();auction.searchController=controller;const version=auction.favoriteVersion;auction.results=retainedAuctionQuotes(auction.results,auction.query);auction.searching=true;auction.hasSearch=true;auction.query=q;auction.searchStatus='Ricerca in corso…';renderAuction();
- try{const data=await auctionApi('/auction/search?q='+encodeURIComponent(q),null,controller);if(!validAuctionPayload(data))throw Error('Risposta Smazzi non valida. Riprova.');if(sequence!==auction.sequence||shared.me?.account_id!==owner)return;if(version===auction.favoriteVersion)auction.ids=data.favorite_ids;auction.results=data.search_unavailable&&!data.items.length?auction.results:data.items;
-  if(data.search_unavailable)auction.searchStatus='Ricerca temporaneamente non disponibile. Riprova tra poco.';
-  else if(!data.items.length)auction.searchStatus='Nessun oggetto corrisponde alla ricerca.';
-  else if(data.items.some(m=>m.lookup_failed))auction.searchStatus='Aggiornamento della fonte non riuscito. Gli eventuali prezzi noti restano visibili.';
-  else auction.searchStatus=data.items.length===1?'Un oggetto trovato.':data.items.length+' oggetti trovati (massimo 10).';
-  const current=new Map(data.items.map(m=>[m.id,m]));auction.favorites=auction.favorites.map(m=>current.get(m.id)||m);
- }catch(error){if(sequence!==auction.sequence||shared.me?.account_id!==owner)return;auction.searchStatus=error.message+(auction.results.length?' Ultimi risultati noti conservati.':'');}
- finally{if(sequence===auction.sequence&&shared.me?.account_id===owner){auction.searching=false;auction.searchController=null;renderAuction();}}
+function coinPrice(value) {
+  const parts = copperParts(value),
+    box = node("span", "coin-price");
+  if (!parts.length) {
+    box.textContent = "Prezzo non disponibile";
+    return box;
+  }
+  for (const part of parts) {
+    const amount = node("span", "coin-amount", String(part.amount)),
+      icon = node("span", "coin-icon coin-" + part.name);
+    icon.setAttribute("aria-hidden", "true");
+    amount.append(icon, node("span", "sr-only", " " + part.name));
+    box.append(amount, document.createTextNode(" "));
+  }
+  return box;
 }
-function submitAuctionSearch(event){
- event.preventDefault();const input=$('#auction-search'),q=input.value.trim();
- if((q.length<2&&!/^\d+$/.test(q))||q.length>60){auction.sequence++;auction.searching=false;auction.hasSearch=true;auction.query='';auction.results=[];auction.searchStatus='Inserisci almeno due caratteri o un ID oggetto.';input.setAttribute('aria-invalid','true');renderAuction();input.focus();return;}
- input.removeAttribute('aria-invalid');if(auction.searching&&auction.query===q)return;searchAuction(q,++auction.sequence);
- if(matchMedia('(max-width:700px)').matches){input.blur();$('#auction-search-form').scrollIntoView({block:'start'});}
+function auctionSnapshot(value) {
+  return new Intl.DateTimeFormat("it-IT", {
+    timeZone: "Europe/Rome",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).format(new Date(value));
 }
-async function saveAuctionFavorite(item,saved){
- if(auction.pending.has(item.id))return;const owner=shared.me?.account_id;auction.pending.add(item.id);auction.favoriteError='';renderAuction();
- try{const data=await auctionApi('/auction/favorites',{item_id:item.id,saved});if(shared.me?.account_id!==owner)return;if(!Array.isArray(data.favorite_ids))throw Error('Risposta del servizio non valida.');
-  auction.favoriteVersion++;const isSaved=data.favorite_ids.includes(item.id),ids=new Set(auction.ids);if(isSaved)ids.add(item.id);else ids.delete(item.id);auction.ids=[...ids];
-  if(isSaved&&!auction.favorites.some(m=>m.id===item.id))auction.favorites.push(item);if(!isSaved)auction.favorites=auction.favorites.filter(m=>m.id!==item.id);
- }catch(error){if(shared.me?.account_id===owner){auction.favoriteErrorId=item.id;auction.favoriteError='Modifica dei preferiti non confermata. '+error.message+' Ricarica i preferiti prima di riprovare.';}}
- finally{auction.pending.delete(item.id);const restore=document.activeElement===document.body;renderAuction();if(restore&&shared.me?.account_id===owner)(document.querySelector('[data-auction-toggle="'+item.id+'"]')||$('#auction-refresh')).focus({preventScroll:true});}
+const AUCTION_REQUEST_MS = 35000;
+function requestWithinDeadline(operation, ms, controller = new AbortController()) {
+  let timer, onAbort;
+  const timeout = new Promise((_, reject) => {
+    onAbort = () => reject(Error("Richiesta interrotta."));
+    controller.signal.addEventListener("abort", onAbort, { once: true });
+    if (controller.signal.aborted) onAbort();
+    timer = setTimeout(() => {
+      reject(Error("Tempo di attesa esaurito. Riprova: gli ultimi prezzi noti restano disponibili."));
+      controller.abort();
+    }, ms);
+  });
+  return Promise.race([Promise.resolve().then(() => operation(controller.signal)), timeout]).finally(() => {
+    clearTimeout(timer);
+    controller.signal.removeEventListener("abort", onAbort);
+  });
+}
+function auctionApi(path, body, controller = new AbortController(), ms = AUCTION_REQUEST_MS) {
+  return requestWithinDeadline((signal) => api(path, body, shared.credential, signal), ms, controller);
+}
+function retainedAuctionQuotes(items, query = "") {
+  return items.map((m) => ({
+    ...m,
+    retained: true,
+    retained_query: m.retained_query || query,
+    stale: !!m.observed_at || m.stale,
+  }));
+}
+function validAuctionPayload(data) {
+  return (
+    Array.isArray(data?.favorite_ids) &&
+    Array.isArray(data.items) &&
+    data.items.every(
+      (m) =>
+        m &&
+        Number.isSafeInteger(m.id) &&
+        typeof m.name === "string" &&
+        (m.observed_at == null || Number.isFinite(Date.parse(m.observed_at))),
+    )
+  );
+}
+function resetAuction() {
+  auction.searchController?.abort();
+  auction.owner = null;
+  auction.sequence++;
+  auction.ids = [];
+  auction.favorites = [];
+  auction.results = [];
+  auction.error = "";
+  auction.favoriteError = "";
+  auction.searchStatus = "";
+  auction.loading = false;
+  auction.searching = false;
+  auction.hasSearch = false;
+  auction.query = "";
+  auction.favoriteVersion++;
+  auction.pending.clear();
+  if (typeof document !== "undefined") $("#auction-search").value = "";
+}
+async function pumpAuctionIcons() {
+  if (auctionIcons.running) return;
+  auctionIcons.running = true;
+  while (auctionIcons.queue.length) {
+    const job = auctionIcons.queue.shift();
+    if (!job.img.isConnected) continue;
+    await new Promise((resolve) => {
+      job.img.onload = () => {
+        job.placeholder.hidden = true;
+        job.img.hidden = false;
+        resolve();
+      };
+      job.img.onerror = () => {
+        job.img.hidden = true;
+        resolve();
+      };
+      job.img.src = shared.url + "/auction/icon/" + job.id;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+  }
+  auctionIcons.running = false;
+}
+function renderAuction() {
+  const allowed = ACCOUNT_MODE && shared.me;
+  $("#auction-search").disabled = !allowed;
+  $("#auction-submit").disabled = !allowed;
+  $("#auction-refresh").disabled = !allowed || auction.loading;
+  $("#auction-search-form").setAttribute("aria-busy", String(auction.searching));
+  $("#auction-results").setAttribute("aria-busy", String(auction.searching));
+  $("#auction-gate").replaceChildren();
+  if (!allowed)
+    $("#auction-gate").append(
+      empty(
+        "Accedi con Battle.net con un personaggio verificato del roster per usare Smazzi.",
+        action("Accedi con Battle.net", beginLogin, true),
+      ),
+    );
+  $("#favorites-status").textContent =
+    auction.error ||
+    (auction.loading
+      ? "Caricamento dei preferiti e dei prezzi…"
+      : !allowed
+        ? "Preferiti disponibili dopo l’accesso."
+        : !auction.ids.length
+          ? "Nessun preferito. Cerca un oggetto e premi la stella per salvarlo."
+          : "Preferiti sincronizzati con il tuo account.");
+  $("#auction-write-status").textContent = auction.favoriteError;
+  function list(target, items) {
+    target.replaceChildren();
+    for (const item of items) {
+      const card = node("article", "auction-card");
+      card.dataset.itemId = String(item.id);
+      const icon = node("div", "auction-item-icon"),
+        placeholder = node("span", null, "◇");
+      placeholder.setAttribute("aria-hidden", "true");
+      icon.append(placeholder);
+      if (item.has_icon !== false) {
+        const img = node("img");
+        img.alt = "";
+        img.width = 48;
+        img.height = 48;
+        img.hidden = true;
+        img.referrerPolicy = "no-referrer";
+        icon.append(img);
+        auctionIcons.queue.push({ img, placeholder, id: item.id });
+      }
+      const body = node("div", "auction-item-body");
+      body.append(node("h3", null, item.name), node("small", "muted", "ID " + item.id));
+      if (target.id === "auction-results" && item.retained_query && item.retained_query !== auction.query)
+        body.append(node("small", "availability", "Risultato precedente per " + item.retained_query));
+      if (item.kind === "empty")
+        body.append(
+          node(
+            "p",
+            "auction-price",
+            item.stale
+              ? "Ultima disponibilità nota: nessuna inserzione."
+              : "Nessuna inserzione nella rilevazione della fonte.",
+          ),
+        );
+      else {
+        if (item.stale && item.observed_at) body.append(node("p", "availability", "Ultimo prezzo noto"));
+        const price = node("p", "auction-price");
+        price.append(coinPrice(item.copper));
+        price.setAttribute("aria-label", formatCopper(item.copper) + " per oggetto");
+        body.append(price);
+        if (item.from_cache && item.kind === "listed" && !item.stale)
+          body.append(node("small", "freshness", "Prezzo dalla cache condivisa"));
+      }
+      body.append(
+        node(
+          "p",
+          "muted",
+          item.quantity === null || item.quantity === undefined
+            ? "Quantità non disponibile"
+            : "In vendita: " + item.quantity,
+        ),
+        node(
+          "small",
+          "freshness",
+          item.observed_at
+            ? "Rilevato il " + auctionSnapshot(item.observed_at)
+            : "Rilevazione della fonte non disponibile",
+        ),
+      );
+      if (item.lookup_failed)
+        body.append(node("p", "availability", "Fonte temporaneamente non disponibile. Riprova tra poco."));
+      const saved = auction.ids.includes(item.id),
+        button = action(saved ? "★" : "☆", () => saveAuctionFavorite(item, !saved));
+      button.classList.add("favorite-star");
+      button.dataset.auctionToggle = String(item.id);
+      button.setAttribute("aria-label", (saved ? "Rimuovi dai preferiti: " : "Salva nei preferiti: ") + item.name);
+      button.title = saved ? "Salvato nei preferiti" : "Salva nei preferiti";
+      button.setAttribute("aria-pressed", String(saved));
+      button.disabled = auction.pending.has(item.id);
+      if (auction.favoriteError && auction.favoriteErrorId === item.id)
+        body.append(node("p", "availability", auction.favoriteError));
+      card.append(icon, body, button);
+      target.append(card);
+    }
+  }
+  list($("#auction-favorites"), allowed ? auction.favorites : []);
+  list($("#auction-results"), allowed ? auction.results : []);
+  $("#auction-results-section").hidden = !allowed || !auction.hasSearch;
+  $("#auction-search-status").textContent = auction.searchStatus;
+  $("#auction-results-title").textContent = auction.query ? "Risultati per “" + auction.query + "”" : "Risultati";
+  pumpAuctionIcons();
+}
+async function openAuction() {
+  if (!ACCOUNT_MODE || !shared.me) {
+    renderAuction();
+    return;
+  }
+  if (auction.owner !== shared.me.account_id) {
+    resetAuction();
+    auction.owner = shared.me.account_id;
+  }
+  await refreshAuction();
+}
+async function refreshAuction() {
+  if (auction.loading) return;
+  await loadAuctionFavorites();
+  if (auction.hasSearch && auction.query && !auction.searching) await searchAuction(auction.query, ++auction.sequence);
+}
+async function loadAuctionFavorites() {
+  if (auction.loading || !shared.me || !ACCOUNT_MODE) return;
+  const owner = shared.me.account_id,
+    version = auction.favoriteVersion;
+  auction.loading = true;
+  auction.error = "";
+  renderAuction();
+  try {
+    const data = await auctionApi("/auction/favorites");
+    if (!validAuctionPayload(data)) throw Error("Risposta Smazzi non valida. Riprova.");
+    if (shared.me?.account_id !== owner || version !== auction.favoriteVersion) return;
+    auction.ids = data.favorite_ids;
+    auction.favorites = data.items;
+    auction.favoriteError = "";
+  } catch (error) {
+    if (shared.me?.account_id === owner) {
+      auction.favorites = retainedAuctionQuotes(auction.favorites);
+      auction.error = error.message;
+    }
+  } finally {
+    if (shared.me?.account_id === owner) {
+      auction.loading = false;
+      renderAuction();
+    }
+  }
+}
+async function searchAuction(q, sequence) {
+  const owner = shared.me?.account_id;
+  if (!owner || !ACCOUNT_MODE) return;
+  auction.searchController?.abort();
+  const controller = new AbortController();
+  auction.searchController = controller;
+  const version = auction.favoriteVersion;
+  auction.results = retainedAuctionQuotes(auction.results, auction.query);
+  auction.searching = true;
+  auction.hasSearch = true;
+  auction.query = q;
+  auction.searchStatus = "Ricerca in corso…";
+  renderAuction();
+  try {
+    const data = await auctionApi("/auction/search?q=" + encodeURIComponent(q), null, controller);
+    if (!validAuctionPayload(data)) throw Error("Risposta Smazzi non valida. Riprova.");
+    if (sequence !== auction.sequence || shared.me?.account_id !== owner) return;
+    if (version === auction.favoriteVersion) auction.ids = data.favorite_ids;
+    auction.results = data.search_unavailable && !data.items.length ? auction.results : data.items;
+    if (data.search_unavailable) auction.searchStatus = "Ricerca temporaneamente non disponibile. Riprova tra poco.";
+    else if (!data.items.length) auction.searchStatus = "Nessun oggetto corrisponde alla ricerca.";
+    else if (data.items.some((m) => m.lookup_failed))
+      auction.searchStatus = "Aggiornamento della fonte non riuscito. Gli eventuali prezzi noti restano visibili.";
+    else
+      auction.searchStatus =
+        data.items.length === 1 ? "Un oggetto trovato." : data.items.length + " oggetti trovati (massimo 10).";
+    const current = new Map(data.items.map((m) => [m.id, m]));
+    auction.favorites = auction.favorites.map((m) => current.get(m.id) || m);
+  } catch (error) {
+    if (sequence !== auction.sequence || shared.me?.account_id !== owner) return;
+    auction.searchStatus = error.message + (auction.results.length ? " Ultimi risultati noti conservati." : "");
+  } finally {
+    if (sequence === auction.sequence && shared.me?.account_id === owner) {
+      auction.searching = false;
+      auction.searchController = null;
+      renderAuction();
+    }
+  }
+}
+function submitAuctionSearch(event) {
+  event.preventDefault();
+  const input = $("#auction-search"),
+    q = input.value.trim();
+  if ((q.length < 2 && !/^\d+$/.test(q)) || q.length > 60) {
+    auction.sequence++;
+    auction.searching = false;
+    auction.hasSearch = true;
+    auction.query = "";
+    auction.results = [];
+    auction.searchStatus = "Inserisci almeno due caratteri o un ID oggetto.";
+    input.setAttribute("aria-invalid", "true");
+    renderAuction();
+    input.focus();
+    return;
+  }
+  input.removeAttribute("aria-invalid");
+  if (auction.searching && auction.query === q) return;
+  searchAuction(q, ++auction.sequence);
+  if (matchMedia("(max-width:700px)").matches) {
+    input.blur();
+    $("#auction-search-form").scrollIntoView({ block: "start" });
+  }
+}
+async function saveAuctionFavorite(item, saved) {
+  if (auction.pending.has(item.id)) return;
+  const owner = shared.me?.account_id;
+  auction.pending.add(item.id);
+  auction.favoriteError = "";
+  renderAuction();
+  try {
+    const data = await auctionApi("/auction/favorites", { item_id: item.id, saved });
+    if (shared.me?.account_id !== owner) return;
+    if (!Array.isArray(data.favorite_ids)) throw Error("Risposta del servizio non valida.");
+    auction.favoriteVersion++;
+    const isSaved = data.favorite_ids.includes(item.id),
+      ids = new Set(auction.ids);
+    if (isSaved) ids.add(item.id);
+    else ids.delete(item.id);
+    auction.ids = [...ids];
+    if (isSaved && !auction.favorites.some((m) => m.id === item.id)) auction.favorites.push(item);
+    if (!isSaved) auction.favorites = auction.favorites.filter((m) => m.id !== item.id);
+  } catch (error) {
+    if (shared.me?.account_id === owner) {
+      auction.favoriteErrorId = item.id;
+      auction.favoriteError =
+        "Modifica dei preferiti non confermata. " + error.message + " Ricarica i preferiti prima di riprovare.";
+    }
+  } finally {
+    auction.pending.delete(item.id);
+    const restore = document.activeElement === document.body;
+    renderAuction();
+    if (restore && shared.me?.account_id === owner)
+      (document.querySelector('[data-auction-toggle="' + item.id + '"]') || $("#auction-refresh")).focus({
+        preventScroll: true,
+      });
+  }
 }
 
-function recommendedDungeons(catalog,main,manual=[],overrides=[]){return filterDungeons(catalog,main,manual,{},overrides);}
-function verifiedRange(d){return numeric(d.recommended_min)&&numeric(d.recommended_max)&&d.recommended_min<=d.recommended_max;}
-function completionState(member,dungeon,manual=[],overrides=[]){
- const match=c=>String(c.character_id)===String(member?.id)&&c.dungeon_id===dungeon?.id;
- if(overrides.some(match))return {completed:false,provenance:'Escluso manualmente'};
- if(manual.some(match))return {completed:true,provenance:'Confermato manualmente'};
- const rules=(dungeon?.final_encounters||[]).filter(r=>r.verified===true);
- const evidence=(member?.dungeon_evidence||[]).filter(e=>e.dungeon_id===dungeon?.id&&e.kind==='boss_statistic'&&Number.isSafeInteger(e.count)&&e.count>=0&&rules.some(r=>r.statistic_id===e.statistic_id&&r.statistic_name===e.name));
- const positive=evidence.find(e=>e.count>0);
- if(positive)return {completed:true,provenance:'Boss finale sconfitto',observed_at:positive.observed_at,statistic_id:positive.statistic_id};
- return evidence.length?{completed:false,provenance:'Nessuna sconfitta del boss finale rilevata'}:{completed:null,provenance:'Statistiche non disponibili: completamento sconosciuto'};
+function recommendedDungeons(catalog, main, manual = [], overrides = []) {
+  return filterDungeons(catalog, main, manual, {}, overrides);
 }
-function fullCompletion(completions,characterId,dungeonId){const member=state.data?.members.find(m=>String(m.id)===String(characterId))||{id:characterId},dungeon=shared.catalog?.dungeons.find(d=>d.id===dungeonId)||{id:dungeonId};return completionState(member,dungeon,completions,shared.snapshot?.completion_overrides||[]).completed===true;}
-function filterDungeons(catalog,member,completions,{completion='missing',range='mine'}={},overrides=[]){
- return (catalog?.dungeons||[]).filter(d=>{
-  if(completion!=='all'&&(!member||(completionState(member,d,completions,overrides).completed===true)!==(completion==='completed')))return false;
-  if(range==='all')return true;if(range==='unknown')return !verifiedRange(d);if(!verifiedRange(d))return false;
-  if(range==='mine')return numeric(member?.level)&&member.level>=d.recommended_min&&member.level<=d.recommended_max;
-  const start=Number(range);return Number.isFinite(start)&&d.recommended_max>=start&&d.recommended_min<start+10;
- });
+function verifiedRange(d) {
+  return numeric(d.recommended_min) && numeric(d.recommended_max) && d.recommended_min <= d.recommended_max;
 }
-function completionPeople(d,members,completions,overrides=[]){return {completed:members.filter(m=>completionState(m,d,completions,overrides).completed===true).sort(nameOrder),missing:members.filter(m=>verifiedRange(d)&&numeric(m.level)&&m.level>=d.recommended_min&&m.level<=d.recommended_max&&completionState(m,d,completions,overrides).completed!==true).sort(nameOrder)};}
-function nextRomeMidnight(now=new Date()){
- const day=romeDay(now);let low=now.getTime(),high=low+26*3600000;
- while(high-low>1){const mid=Math.floor((low+high)/2);if(romeDay(mid)===day)low=mid;else high=mid;}return high;
+function completionState(member, dungeon, manual = [], overrides = []) {
+  const match = (c) => String(c.character_id) === String(member?.id) && c.dungeon_id === dungeon?.id;
+  if (overrides.some(match)) return { completed: false, provenance: "Escluso manualmente" };
+  if (manual.some(match)) return { completed: true, provenance: "Confermato manualmente" };
+  const rules = (dungeon?.final_encounters || []).filter((r) => r.verified === true);
+  const evidence = (member?.dungeon_evidence || []).filter(
+    (e) =>
+      e.dungeon_id === dungeon?.id &&
+      e.kind === "boss_statistic" &&
+      Number.isSafeInteger(e.count) &&
+      e.count >= 0 &&
+      rules.some((r) => r.statistic_id === e.statistic_id && r.statistic_name === e.name),
+  );
+  const positive = evidence.find((e) => e.count > 0);
+  if (positive)
+    return {
+      completed: true,
+      provenance: "Boss finale sconfitto",
+      observed_at: positive.observed_at,
+      statistic_id: positive.statistic_id,
+    };
+  return evidence.length
+    ? { completed: false, provenance: "Nessuna sconfitta del boss finale rilevata" }
+    : { completed: null, provenance: "Statistiche non disponibili: completamento sconosciuto" };
 }
-function visibleCalendarSlots(slots,now=new Date()){
- return slots.filter(s=>Date.parse(s.starts_at)+3600000>now.getTime()).slice(0,14);
+function fullCompletion(completions, characterId, dungeonId) {
+  const member = state.data?.members.find((m) => String(m.id) === String(characterId)) || { id: characterId },
+    dungeon = shared.catalog?.dungeons.find((d) => d.id === dungeonId) || { id: dungeonId };
+  return completionState(member, dungeon, completions, shared.snapshot?.completion_overrides || []).completed === true;
 }
-function sharedNow(){return new Date(Date.now()+(numeric(shared.clockOffset)?shared.clockOffset:0));}
+function filterDungeons(catalog, member, completions, { completion = "missing", range = "mine" } = {}, overrides = []) {
+  return (catalog?.dungeons || []).filter((d) => {
+    if (
+      completion !== "all" &&
+      (!member ||
+        (completionState(member, d, completions, overrides).completed === true) !== (completion === "completed"))
+    )
+      return false;
+    if (range === "all") return true;
+    if (range === "unknown") return !verifiedRange(d);
+    if (!verifiedRange(d)) return false;
+    if (range === "mine")
+      return numeric(member?.level) && member.level >= d.recommended_min && member.level <= d.recommended_max;
+    const start = Number(range);
+    return Number.isFinite(start) && d.recommended_max >= start && d.recommended_min < start + 10;
+  });
+}
+function completionPeople(d, members, completions, overrides = []) {
+  return {
+    completed: members.filter((m) => completionState(m, d, completions, overrides).completed === true).sort(nameOrder),
+    missing: members
+      .filter(
+        (m) =>
+          verifiedRange(d) &&
+          numeric(m.level) &&
+          m.level >= d.recommended_min &&
+          m.level <= d.recommended_max &&
+          completionState(m, d, completions, overrides).completed !== true,
+      )
+      .sort(nameOrder),
+  };
+}
+function nextRomeMidnight(now = new Date()) {
+  const day = romeDay(now);
+  let low = now.getTime(),
+    high = low + 26 * 3600000;
+  while (high - low > 1) {
+    const mid = Math.floor((low + high) / 2);
+    if (romeDay(mid) === day) low = mid;
+    else high = mid;
+  }
+  return high;
+}
+function visibleCalendarSlots(slots, now = new Date()) {
+  return slots.filter((s) => Date.parse(s.starts_at) + 3600000 > now.getTime()).slice(0, 14);
+}
+function sharedNow() {
+  return new Date(Date.now() + (numeric(shared.clockOffset) ? shared.clockOffset : 0));
+}
 let calendarTimer;
-function scheduleCalendar(){clearTimeout(calendarTimer);const now=sharedNow();const expiries=(shared.snapshot?.slots||[]).map(s=>Date.parse(s.starts_at)+3600000);const delay=Math.min(60000,...expiries.filter(t=>t>now.getTime()).map(t=>t-now.getTime()));calendarTimer=setTimeout(async()=>{if(shared.snapshot&&expiries.some(t=>t<=sharedNow().getTime()))await refreshAgenda();else if(state.data)renderCalendar();scheduleCalendar();},Math.max(50,delay+30));}
-function ownSelected(){const m=personalMain(state.data,state.selection);return m&&shared.me?.character_ids.includes(String(m.id))?[m]:[];}
-function dungeonById(id){return shared.catalog?.dungeons.find(d=>d.id===id);}
-function characterName(id){return state.data.members.find(m=>String(m.id)===id)?.name||"Personaggio non più nel roster";}
-function saveInvite(value){try{if(value)sessionStorage.setItem(INVITE_KEY,value);else sessionStorage.removeItem(INVITE_KEY);}catch(_){} }
-async function api(path,body,credential=shared.credential,signal){
-  if(!shared.url)throw Error("Servizio condiviso non configurato. Nessuna prenotazione è stata salvata.");
+function scheduleCalendar() {
+  clearTimeout(calendarTimer);
+  const now = sharedNow();
+  const expiries = (shared.snapshot?.slots || []).map((s) => Date.parse(s.starts_at) + 3600000);
+  const delay = Math.min(60000, ...expiries.filter((t) => t > now.getTime()).map((t) => t - now.getTime()));
+  calendarTimer = setTimeout(
+    async () => {
+      if (shared.snapshot && expiries.some((t) => t <= sharedNow().getTime())) await refreshAgenda();
+      else if (state.data) renderCalendar();
+      scheduleCalendar();
+    },
+    Math.max(50, delay + 30),
+  );
+}
+function ownSelected() {
+  const m = personalMain(state.data, state.selection);
+  return m && shared.me?.character_ids.includes(String(m.id)) ? [m] : [];
+}
+function dungeonById(id) {
+  return shared.catalog?.dungeons.find((d) => d.id === id);
+}
+function characterName(id) {
+  return state.data.members.find((m) => String(m.id) === id)?.name || "Personaggio non più nel roster";
+}
+function saveInvite(value) {
+  try {
+    if (value) sessionStorage.setItem(INVITE_KEY, value);
+    else sessionStorage.removeItem(INVITE_KEY);
+  } catch (_) {}
+}
+async function api(path, body, credential = shared.credential, signal) {
+  if (!shared.url) throw Error("Servizio condiviso non configurato. Nessuna prenotazione è stata salvata.");
   let response;
-  try{response=await fetch(shared.url+path,{method:body?"POST":"GET",credentials:'same-origin',headers:{...(body?{"Content-Type":"application/json"}:{}),...(ACCOUNT_MODE&&body&&shared.me?{'X-GuildBase-CSRF':shared.me.csrf_token}:{}),...(credential&&shared.authMode!=='battlenet'?{Authorization:"Bearer "+credential}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:"no-store",signal:signal||AbortSignal.timeout(path.startsWith('/auction/')?45000:15000)});}catch(_){if(path.startsWith('/auction/'))throw Error("Servizio Smazzi temporaneamente non disponibile.");throw Error("Servizio condiviso non raggiungibile. Esito non verificato: aggiorna i gruppi o riprova la stessa operazione.");}
-  let data;try{data=await response.json();}catch(_){throw Error("Risposta del servizio non valida. Nessuna conferma ricevuta.");}
-  if(!response.ok)throw Error(data.error||`Operazione non riuscita (HTTP ${response.status}).`);
+  try {
+    response = await fetch(shared.url + path, {
+      method: body ? "POST" : "GET",
+      credentials: "same-origin",
+      headers: {
+        ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(ACCOUNT_MODE && body && shared.me ? { "X-GuildBase-CSRF": shared.me.csrf_token } : {}),
+        ...(credential && shared.authMode !== "battlenet" ? { Authorization: "Bearer " + credential } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      cache: "no-store",
+      signal: signal || AbortSignal.timeout(path.startsWith("/auction/") ? 45000 : 15000),
+    });
+  } catch (_) {
+    if (path.startsWith("/auction/")) throw Error("Servizio Smazzi temporaneamente non disponibile.");
+    throw Error(
+      "Servizio condiviso non raggiungibile. Esito non verificato: aggiorna i gruppi o riprova la stessa operazione.",
+    );
+  }
+  let data;
+  try {
+    data = await response.json();
+  } catch (_) {
+    throw Error("Risposta del servizio non valida. Nessuna conferma ricevuta.");
+  }
+  if (!response.ok) throw Error(data.error || `Operazione non riuscita (HTTP ${response.status}).`);
   return data;
 }
-function sharedStatus(){
-  $("#agenda-status").textContent=shared.busy?"Operazione in corso…":shared.error||(shared.snapshot?`Gruppi condivisi aggiornati il ${formatDate(shared.snapshot.server_time)}. ${shared.snapshot.retention_days} giorni di conservazione.`:"Caricamento dei gruppi condivisi…");
+function sharedStatus() {
+  $("#agenda-status").textContent = shared.busy
+    ? "Operazione in corso…"
+    : shared.error ||
+      (shared.snapshot
+        ? `Gruppi condivisi aggiornati il ${formatDate(shared.snapshot.server_time)}. ${shared.snapshot.retention_days} giorni di conservazione.`
+        : "Caricamento dei gruppi condivisi…");
 }
-async function refreshAgenda(){
-  if(shared.busy)return;
-  shared.busy=true;sharedStatus();$("#refresh-agenda").disabled=true;
-  try{const data=await api('/agenda',null,null);if(!Array.isArray(data.slots)||!Array.isArray(data.groups)||!Array.isArray(data.manual_completions)||!numeric(Date.parse(data.server_time)))throw Error("Formato agenda non valido.");shared.snapshot=data;shared.clockOffset=Date.parse(data.server_time)-Date.now();shared.error="";await refreshQuota();renderGuild();renderProfessions();}
-  catch(error){shared.error=error.message;}
-  finally{shared.busy=false;$("#refresh-agenda").disabled=false;renderCalendar();if(state.route==='dungeons')renderDungeons();if(state.route==='calendar'&&requestedProposal())loadProposalTarget(true);scheduleCalendar();}
+async function refreshAgenda() {
+  if (shared.busy) return;
+  shared.busy = true;
+  sharedStatus();
+  $("#refresh-agenda").disabled = true;
+  try {
+    const data = await api("/agenda", null, null);
+    if (
+      !Array.isArray(data.slots) ||
+      !Array.isArray(data.groups) ||
+      !Array.isArray(data.manual_completions) ||
+      !numeric(Date.parse(data.server_time))
+    )
+      throw Error("Formato agenda non valido.");
+    shared.snapshot = data;
+    shared.clockOffset = Date.parse(data.server_time) - Date.now();
+    shared.error = "";
+    await refreshQuota();
+    renderGuild();
+    renderProfessions();
+  } catch (error) {
+    shared.error = error.message;
+  } finally {
+    shared.busy = false;
+    $("#refresh-agenda").disabled = false;
+    renderCalendar();
+    if (state.route === "dungeons") renderDungeons();
+    if (state.route === "calendar" && requestedProposal()) loadProposalTarget(true);
+    scheduleCalendar();
+  }
 }
-async function mutateShared(path,body,button,feedback=$("#shared-message")){
-  if(shared.busy)return false;
-  const key=JSON.stringify([path,body]);let command=shared.pending.get(key);
-  if(!command){command={...body,request_id:crypto.randomUUID()};shared.pending.set(key,command);}
-  shared.busy=true;button.disabled=true;feedback.textContent="Salvataggio condiviso in corso…";sharedStatus();
-  try{shared.snapshot=await api(path,command);shared.pending.delete(key);shared.error="";await refreshQuota();if(path==='/completion'){dungeonView.notice=body.completed===null?'Rilevamento automatico ripristinato. Elenco aggiornato.':body.completed?'Completamento confermato. Elenco aggiornato.':'Conferma rimossa. Completamento escluso manualmente. Elenco aggiornato.';delete dungeonView.errors[body.dungeon_id];}if($("#shared-dialog").open)$("#shared-dialog").close();return true;}
-  catch(error){shared.error=error.message;feedback.textContent=error.message;if(path==='/completion')dungeonView.errors[body.dungeon_id]=error.message;return false;}
-  finally{shared.busy=false;button.disabled=false;renderCalendar();if(requestedProposal())loadProposalTarget(true);if(path==='/completion')renderDungeons();}
+async function mutateShared(path, body, button, feedback = $("#shared-message")) {
+  if (shared.busy) return false;
+  const key = JSON.stringify([path, body]);
+  let command = shared.pending.get(key);
+  if (!command) {
+    command = { ...body, request_id: crypto.randomUUID() };
+    shared.pending.set(key, command);
+  }
+  shared.busy = true;
+  button.disabled = true;
+  feedback.textContent = "Salvataggio condiviso in corso…";
+  sharedStatus();
+  try {
+    shared.snapshot = await api(path, command);
+    shared.pending.delete(key);
+    shared.error = "";
+    await refreshQuota();
+    if (path === "/completion") {
+      dungeonView.notice =
+        body.completed === null
+          ? "Rilevamento automatico ripristinato. Elenco aggiornato."
+          : body.completed
+            ? "Completamento confermato. Elenco aggiornato."
+            : "Conferma rimossa. Completamento escluso manualmente. Elenco aggiornato.";
+      delete dungeonView.errors[body.dungeon_id];
+    }
+    if ($("#shared-dialog").open) $("#shared-dialog").close();
+    return true;
+  } catch (error) {
+    shared.error = error.message;
+    feedback.textContent = error.message;
+    if (path === "/completion") dungeonView.errors[body.dungeon_id] = error.message;
+    return false;
+  } finally {
+    shared.busy = false;
+    button.disabled = false;
+    renderCalendar();
+    if (requestedProposal()) loadProposalTarget(true);
+    if (path === "/completion") renderDungeons();
+  }
 }
-function sharedDialog(title){const content=$("#shared-content");content.replaceChildren();const heading=node("h2",null,title);heading.id="shared-dialog-title";content.append(heading);$("#shared-message").textContent="";if(!$("#shared-dialog").open)$("#shared-dialog").showModal();return content;}
-let fieldNumber=0;
-function field(form,title,input){const wrapper=node("div","shared-field"),label=node("label",null,title);input.id=`shared-field-${++fieldNumber}`;label.htmlFor=input.id;wrapper.append(label,input);form.append(wrapper);return input;}
-function selectOptions(items,placeholder){const select=node("select");if(placeholder){const p=node("option",null,placeholder);p.value="";select.append(p);}for(const [value,label] of items){const o=node("option",null,label);o.value=value;select.append(o);}return select;}
-function connectDialog(){
-  if(shared.authMode==='battlenet'){if(ACCOUNT_MODE)navigate('account');else beginLogin();return;}
-  const content=sharedDialog("Collega il tuo invito"),form=node("form","shared-form"),input=node("input");input.type="password";input.autocomplete="off";input.required=true;input.maxLength=512;
-  field(form,"Codice privato ricevuto dall’organizzatore",input);form.append(node("p","muted","Usa lo stesso invito su un altro dispositivo. Il codice resta nella sessione di questo browser, separato dalla selezione personale."));
-  const button=node("button","button primary","Collega invito");button.type="submit";form.append(button);
-  form.addEventListener("submit",async event=>{event.preventDefault();button.disabled=true;try{const credential=input.value.trim(),me=await api('/me',null,credential);shared.credential=credential;shared.me=me;saveInvite(credential);input.value="";$("#shared-dialog").close();renderCalendar();}catch(error){$("#shared-message").textContent=error.message;}finally{button.disabled=false;}});content.append(form);input.focus();
+function sharedDialog(title) {
+  const content = $("#shared-content");
+  content.replaceChildren();
+  const heading = node("h2", null, title);
+  heading.id = "shared-dialog-title";
+  content.append(heading);
+  $("#shared-message").textContent = "";
+  if (!$("#shared-dialog").open) $("#shared-dialog").showModal();
+  return content;
 }
-const dungeonView={completion:'missing',range:'mine',expanded:new Set(),errors:{},notice:''};
-function showAllDungeons(){dungeonView.completion='all';dungeonView.range='all';renderDungeons();}
-function dismissPeeks(){for(const b of document.querySelectorAll('.character-peek')){b.setAttribute('aria-expanded','false');b.dataset.peekVisible='false';b.dataset.dismissed='true';}}
-function characterPeek(member,label=member.name,tooltipText=member.name){const button=action('',()=>{const was=button.getAttribute('aria-expanded')==='true';dismissPeeks();if(!was){button.setAttribute('aria-expanded','true');button.dataset.dismissed='false';}});button.className='character-peek';button.setAttribute('aria-label',label);button.setAttribute('aria-expanded','false');button.append(characterIcon(member),node('span','character-tooltip',tooltipText));button.addEventListener('pointerenter',event=>{if(event.pointerType==='mouse'&&Date.now()-lastTouchAt>1000&&matchMedia('(hover:hover)').matches&&button.dataset.dismissed!=='true')button.dataset.peekVisible='true';});button.addEventListener('pointerleave',()=>{button.dataset.peekVisible='false';button.dataset.dismissed='false';});button.addEventListener('focus',()=>{if(inputModality==='keyboard'){button.dataset.dismissed='false';button.dataset.peekVisible='true';}});button.addEventListener('blur',()=>{button.dataset.peekVisible='false';button.setAttribute('aria-expanded','false');});return button;}
+let fieldNumber = 0;
+function field(form, title, input) {
+  const wrapper = node("div", "shared-field"),
+    label = node("label", null, title);
+  input.id = `shared-field-${++fieldNumber}`;
+  label.htmlFor = input.id;
+  wrapper.append(label, input);
+  form.append(wrapper);
+  return input;
+}
+function selectOptions(items, placeholder) {
+  const select = node("select");
+  if (placeholder) {
+    const p = node("option", null, placeholder);
+    p.value = "";
+    select.append(p);
+  }
+  for (const [value, label] of items) {
+    const o = node("option", null, label);
+    o.value = value;
+    select.append(o);
+  }
+  return select;
+}
+function connectDialog() {
+  if (shared.authMode === "battlenet") {
+    if (ACCOUNT_MODE) navigate("account");
+    else beginLogin();
+    return;
+  }
+  const content = sharedDialog("Collega il tuo invito"),
+    form = node("form", "shared-form"),
+    input = node("input");
+  input.type = "password";
+  input.autocomplete = "off";
+  input.required = true;
+  input.maxLength = 512;
+  field(form, "Codice privato ricevuto dall’organizzatore", input);
+  form.append(
+    node(
+      "p",
+      "muted",
+      "Usa lo stesso invito su un altro dispositivo. Il codice resta nella sessione di questo browser, separato dalla selezione personale.",
+    ),
+  );
+  const button = node("button", "button primary", "Collega invito");
+  button.type = "submit";
+  form.append(button);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    button.disabled = true;
+    try {
+      const credential = input.value.trim(),
+        me = await api("/me", null, credential);
+      shared.credential = credential;
+      shared.me = me;
+      saveInvite(credential);
+      input.value = "";
+      $("#shared-dialog").close();
+      renderCalendar();
+    } catch (error) {
+      $("#shared-message").textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  content.append(form);
+  input.focus();
+}
+const dungeonView = { completion: "missing", range: "mine", expanded: new Set(), errors: {}, notice: "" };
+function showAllDungeons() {
+  dungeonView.completion = "all";
+  dungeonView.range = "all";
+  renderDungeons();
+}
+function dismissPeeks() {
+  for (const b of document.querySelectorAll(".character-peek")) {
+    b.setAttribute("aria-expanded", "false");
+    b.dataset.peekVisible = "false";
+    b.dataset.dismissed = "true";
+  }
+}
+function characterPeek(member, label = member.name, tooltipText = member.name) {
+  const button = action("", () => {
+    const was = button.getAttribute("aria-expanded") === "true";
+    dismissPeeks();
+    if (!was) {
+      button.setAttribute("aria-expanded", "true");
+      button.dataset.dismissed = "false";
+    }
+  });
+  button.className = "character-peek";
+  button.setAttribute("aria-label", label);
+  button.setAttribute("aria-expanded", "false");
+  button.append(characterIcon(member), node("span", "character-tooltip", tooltipText));
+  button.addEventListener("pointerenter", (event) => {
+    if (
+      event.pointerType === "mouse" &&
+      Date.now() - lastTouchAt > 1000 &&
+      matchMedia("(hover:hover)").matches &&
+      button.dataset.dismissed !== "true"
+    )
+      button.dataset.peekVisible = "true";
+  });
+  button.addEventListener("pointerleave", () => {
+    button.dataset.peekVisible = "false";
+    button.dataset.dismissed = "false";
+  });
+  button.addEventListener("focus", () => {
+    if (inputModality === "keyboard") {
+      button.dataset.dismissed = "false";
+      button.dataset.peekVisible = "true";
+    }
+  });
+  button.addEventListener("blur", () => {
+    button.dataset.peekVisible = "false";
+    button.setAttribute("aria-expanded", "false");
+  });
+  return button;
+}
 
-function renderDungeons(){
- const list=$('#dungeon-list'),intro=$('#dungeon-recommendation'),sources=$('#catalog-sources');list.replaceChildren();intro.replaceChildren();sources.replaceChildren();$('#dungeon-feedback').textContent=dungeonView.notice;
- if(!shared.catalog){list.append(empty('Catalogo non disponibile. Ricarica la pagina tra poco.'));return;}
- const range=$('#dungeon-range');range.replaceChildren();for(const [id,title] of [['mine','Il mio livello'],['all','Tutte le fasce'],...Array.from({length:Math.floor(Math.max(60,...shared.catalog.dungeons.filter(verifiedRange).map(d=>d.recommended_max))/10)},(_,i)=>[String((i+1)*10),`${(i+1)*10}\u2013${(i+2)*10}`]),['unknown','Fascia sconosciuta']]){const option=node('option',null,title);option.value=id;range.append(option);}range.value=dungeonView.range;$('#dungeon-completion').value=dungeonView.completion;
- const main=personalMain(state.data,state.selection);
- if(dungeonView.range==='mine'&&!numeric(main?.level)){const box=empty('Il mio livello richiede un personaggio visualizzato con livello disponibile.',action('Tutte le fasce',()=>{dungeonView.range='all';renderDungeons();},true));if(!main)box.append(action('Cambia personaggio',()=>openEditor()));intro.append(box);}
- if(!main&&dungeonView.completion!=='all'&&dungeonView.range!=='mine')intro.append(empty('Seleziona un personaggio per filtrare i completamenti.',action('Mostra tutto il catalogo',showAllDungeons)));
- if(shared.error)intro.append(node('p','availability','Conferme non aggiornate: mostriamo gli ultimi dati ricevuti.'));
- if(!shared.snapshot&&dungeonView.completion!=='all'){list.append(empty(shared.error||'Caricamento delle conferme condivise...'));return;}
- const confirmations=shared.snapshot?.manual_completions||[],recommended=new Set(filterDungeons(shared.catalog,main,confirmations,{},shared.snapshot?.completion_overrides||[]).map(d=>d.id));
- const results=filterDungeons(shared.catalog,main,confirmations,dungeonView,shared.snapshot?.completion_overrides||[]).sort((a,b)=>(a.recommended_min??999)-(b.recommended_min??999)||a.name.localeCompare(b.name,'en'));
- for(const d of results){const card=node('article',`dungeon-card${recommended.has(d.id)?' recommended':''}`);card.dataset.dungeonId=d.id;const top=node('div','dungeon-summary'),identity=node('div'),level=node('div','dungeon-level');identity.append(node('h2',null,d.name),node('p','muted',d.zone||'Zona non disponibile'));level.append(node('small',null,'LVL'),node('strong',null,verifiedRange(d)?`${d.recommended_min}\u2013${d.recommended_max}`:'Fascia sconosciuta'));top.append(identity,level);card.append(top);
-  const open=dungeonView.expanded.has(d.id),button=action('Dettagli',()=>{if(dungeonView.expanded.has(d.id))dungeonView.expanded.delete(d.id);else dungeonView.expanded.add(d.id);renderDungeons();document.querySelector(`[data-dungeon-id="${d.id}"] > button`)?.focus();});button.setAttribute('aria-label',`Dettagli di ${d.name}`);button.setAttribute('aria-expanded',String(open));button.setAttribute('aria-controls','dungeon-details-'+d.id);card.append(button);
-  const details=node('div','dungeon-details');details.id='dungeon-details-'+d.id;details.hidden=!open;if(open)details.append(dungeonDetails(d));card.append(details);list.append(card);
- }
- if(!results.length)list.append(empty('Nessuna istanza corrisponde ai filtri.',action('Mostra tutto il catalogo',showAllDungeons,true)));
- sources.append(node('p','muted',shared.catalog.notes));for(const source of Object.values(shared.catalog.sources)){const p=node('p'),a=node('a',null,source.title);a.href=source.url;a.target='_blank';a.rel='noopener';p.append(a,node('small','freshness',`Verificato il ${source.checked_at}`));sources.append(p);}
-}
-function dungeonDetails(d){
- const content=node('div'),completions=shared.snapshot?.manual_completions||[];content.append(node('p','muted','Missing include chi non ha un completamento verificato: le statistiche mancanti restano sconosciute. Gli orari indicano osservazioni, non la data della run.'));
- const all=completionPeople(d,state.data.members,completions,shared.snapshot?.completion_overrides||[]),visible=completionPeople(d,guildDisplayData().members,completions,shared.snapshot?.completion_overrides||[]);
- for(const [title,people] of [['Completed',all.completed],['Missing',visible.missing]]){const section=node('section','dungeon-people');section.append(node('h3',null,title));if(!shared.snapshot)section.append(node('p','muted','Conferme non disponibili.'));else if(!people.length)section.append(node('p','muted',title==='Missing'&&!verifiedRange(d)?'Fascia sconosciuta: idoneit\u00e0 non determinabile.':title==='Completed'?'Nessun completamento confermato.':'Nessun personaggio idoneo senza conferma.'));else{const icons=node('div','completion-icons');for(const m of people){const proof=completionState(m,d,completions,shared.snapshot?.completion_overrides||[]);const label=`${m.name} \u00b7 ${proof.provenance}${proof.observed_at?' \u00b7 osservato il '+formatDate(proof.observed_at):''}`;icons.append(characterPeek(m,label,label));}section.append(icons);}content.append(section);}
- const source=shared.catalog.sources[d.range_source||d.source];if(source){const a=node('a','range-source','Fonte della fascia consigliata');a.href=source.url;a.target='_blank';a.rel='noopener';content.append(a);}
- if(d.wowhead_url){const a=node('a','button quiet','More details');a.href=d.wowhead_url;a.target='_blank';a.rel='noopener';content.append(a);}
- if(!shared.me){content.append(action('Accedi con Battle.net per confermare',connectDialog));return content;}
- const members=ownSelected();if(!members.length){content.append(empty('Scegli un personaggio verificato del tuo account.',action('Cambia personaggio',()=>openEditor())));return content;}
- const form=node('form','shared-form'),character=field(form,'Personaggio selezionato',selectOptions(members.map(m=>[String(m.id),m.name]))),mode=field(form,'Conferma o correzione',selectOptions([['true','Confermo il completamento'],['false','Correggi: non completato'],['auto','Ripristina rilevamento automatico']]));if(fullCompletion(completions,members[0].id,d.id))mode.value='false';if((shared.snapshot?.completion_overrides||[]).some(c=>c.dungeon_id===d.id&&String(c.character_id)===String(members[0].id)))mode.value='auto';form.append(node('p','muted','La correzione manuale prevale sulle scansioni successive, finché non ripristini il rilevamento automatico.'));
- const button=node('button','button primary','Salva conferma condivisa'),feedback=node('p','availability');feedback.setAttribute('role','status');feedback.textContent=dungeonView.errors[d.id]||'';button.type='submit';form.append(button,feedback);form.addEventListener('submit',async event=>{event.preventDefault();delete dungeonView.errors[d.id];await mutateShared('/completion',{dungeon_id:d.id,character_id:character.value,completed:mode.value==='auto'?null:mode.value==='true'},button,feedback);});content.append(form);return content;
-}
-function roleLabel(role){return {tank:"Tank",healer:"Healer",dps:"DPS"}[role]||role;}
-function quotaText(quota){return `Proposte questa settimana · ${quota.used}/${quota.limit} · ${quota.remaining} disponibili. Per account Battle.net · riparte lunedì alle 00:00${quota.week_end?' ('+formatDate(quota.week_end)+')':''}.`;}
-async function refreshQuota(){if(!ACCOUNT_MODE||!shared.me)return;try{const current=await api('/account/session');if(current.authenticated&&current.account_id===shared.me.account_id)shared.me.proposal_quota=current.proposal_quota;else if(!current.authenticated)shared.me=null;}catch(_){} }
-function requestedProposal(){const id=new URLSearchParams(location.hash.split('?')[1]).get('proposal');return /^[a-f0-9-]{32,36}$/.test(id||'')?id:null;}
-function beginLogin(){if(!shared.url){navigate('account');return;}const target=requestedProposal();location.assign(shared.url+(ACCOUNT_MODE?'/auth/login':'/auth/entry')+(target?'?proposal='+encodeURIComponent(target):''));}
-async function persistPersonal(next){
-  state.preferenceError='';
-  if(ACCOUNT_MODE){
-    if(!shared.me){navigate('account');return false;}
-    try{shared.me=await api('/account/preferences',{...next,version:shared.me.preferences.version});state.selection={...shared.me.preferences};return true;}
-    catch(error){state.preferenceError=error.message;renderPersonal();return false;}
+function renderDungeons() {
+  const list = $("#dungeon-list"),
+    intro = $("#dungeon-recommendation"),
+    sources = $("#catalog-sources");
+  list.replaceChildren();
+  intro.replaceChildren();
+  sources.replaceChildren();
+  $("#dungeon-feedback").textContent = dungeonView.notice;
+  if (!shared.catalog) {
+    list.append(empty("Catalogo non disponibile. Ricarica la pagina tra poco."));
+    return;
   }
-  state.selection=next;state.storageError=!saveSelection(next);return true;
-}
-async function accountAction(path,body,button){
-  button.disabled=true;$('#account-message').textContent='Operazione in corso…';
-  try{await api(path,body);shared.me=await api('/account/me');state.selection={...shared.me.preferences};renderAccount();renderPersonal();renderHome();$('#account-message').textContent='Operazione completata.';}
-  catch(error){$('#account-message').textContent=error.message;}
-  finally{button.disabled=false;}
-}
-async function logoutAccount(all=false,feedback='#account-message'){
-  try{await api(all?'/account/logout-all':'/auth/logout',{});shared.me=null;resetAuction();state.selection={ids:[],mainId:null,dismissed:true};shared.pending.clear();renderHome();renderPersonal();renderCalendar();renderAccount();renderHeader();navigate('account');}
-  catch(error){$(feedback).textContent=error.message;}
-}
-function renderAccount(){
-  const target=$('#account-content');if(!target)return;target.replaceChildren();
-  if(location.hash.includes('?login=')){shared.loginOutcome=new URLSearchParams(location.hash.split('?')[1]).get('login');const target=requestedProposal();history.replaceState(null,'','#account'+(target?'?proposal='+target:''));}
-  const messages={denied:'Hai annullato il consenso Battle.net. Puoi riprovare quando vuoi.',invalid_state:'Autorizzazione scaduta, non valida o già utilizzata. Avvia un nuovo accesso.',invalid_code:'Autorizzazione Battle.net non valida. Riprova.',failed:'Battle.net non ha completato la verifica dell’identità. Riprova tra poco.',disabled:'Questo account non è abilitato.'};
-  if(messages[shared.loginOutcome])target.append(node('p','availability',messages[shared.loginOutcome]));
-  if(shared.loginOutcome?.startsWith('failed_')){const status=shared.loginOutcome.match(/_(\d{3})$/)?.[1];const phase=shared.loginOutcome.includes('token_exchange')?'scambio dell’autorizzazione':shared.loginOutcome.includes('userinfo')?'verifica dell’identità':'completamento dell’accesso';target.append(node('p','availability',`Battle.net: ${phase} non riuscito${status?` (HTTP ${status})`:''}. Nessuna proprietà di personaggi è stata attribuita. Riprova con un nuovo accesso.`));}
-  if(!ACCOUNT_MODE||!shared.me){target.append(empty('Accedi con Battle.net per verificare i tuoi personaggi e sincronizzare il personaggio visualizzato.',action('Accedi con Battle.net',beginLogin,true)));if(!ACCOUNT_MODE)target.append(node('p','muted','L’area personale si apre sul dominio personale GuildBase. La bacheca pubblica resta consultabile senza accesso.'));return;}
-  const me=shared.me;target.append(node('h2',null,me.display_name),node('p',null,'Identità Battle.net verificata'),node('p','muted',`ID Battle.net: ${me.subject} · ${me.organizer?'Organizzatore':'Membro'} · accesso valido fino al ${formatDate(me.session_expires_at)}`));
-  const controls=node('div','actions');controls.append(action('Esci',()=>logoutAccount()),action('Esci da tutti i dispositivi',()=>logoutAccount(true)));target.append(controls);
-  if(me.proposal_quota)target.append(node('p','muted',quotaText(me.proposal_quota)),node('p','muted','Chi propone per primo uno slot libero sceglie il dungeon. Le proposte annullate restano nel conteggio fino alla scadenza della finestra.'));
-  const ownership=node('section','detail-section');ownership.append(node('h2',null,'Personaggi Forever EU'),node('p',['failed','unavailable','expired'].includes(me.ownership?.outcome)?'availability':'muted',me.ownership?.message||'Identità verificata; proprietà dei personaggi non ancora disponibile.'),node('p',null,`${me.character_ids.length} personaggi del roster con proprietà verificata e associazione disponibile.`));
-  if(me.ownership){ownership.append(node('small','freshness',`Verifica: ${formatDate(me.ownership.observed_at)}${me.ownership.http_status?` · HTTP ${me.ownership.http_status}`:''}`));if(['failed','unavailable'].includes(me.ownership.outcome))ownership.append(node('small','freshness',me.ownership.endpoint));}
-  ownership.append(action('Aggiorna verifica Battle.net',beginLogin),action('Cambia personaggio',()=>openEditor(),true));target.append(ownership);
-  if(me.association_conflicts?.length){
-    const section=node('details','catalog-notes');section.append(node('summary',null,'Collega un profilo precedente senza perdere le prenotazioni'),node('p','muted','Alcuni personaggi verificati risultano associati a un profilo precedente. Il collegamento richiede il vecchio invito e la verifica Battle.net di tutti i suoi personaggi. Non vengono usati nickname o selezioni del browser per stabilire l’identità.'));
-    const form=node('form','shared-form'),input=node('input');input.type='password';input.autocomplete='off';input.required=true;field(form,'Invito precedente, soltanto per la migrazione',input);const button=node('button','button primary','Collega profilo precedente');button.type='submit';form.append(button);form.addEventListener('submit',event=>{event.preventDefault();const invite=input.value.trim();input.value='';accountAction('/account/link-legacy',{invite},button)});section.append(form);target.append(section);
+  const range = $("#dungeon-range");
+  range.replaceChildren();
+  for (const [id, title] of [
+    ["mine", "Il mio livello"],
+    ["all", "Tutte le fasce"],
+    ...Array.from(
+      {
+        length: Math.floor(
+          Math.max(60, ...shared.catalog.dungeons.filter(verifiedRange).map((d) => d.recommended_max)) / 10,
+        ),
+      },
+      (_, i) => [String((i + 1) * 10), `${(i + 1) * 10}\u2013${(i + 2) * 10}`],
+    ),
+    ["unknown", "Fascia sconosciuta"],
+  ]) {
+    const option = node("option", null, title);
+    option.value = id;
+    range.append(option);
   }
-  if(me.bootstrap_available){
-    const section=node('details','catalog-notes');section.append(node('summary',null,'Conferma iniziale dell’organizzatore'),node('p','muted',`Questa operazione assegna il ruolo soltanto all’account Battle.net verificato mostrato qui (ID ${me.subject}). L’ordine di accesso non attribuisce alcun privilegio.`));
-    const form=node('form','shared-form'),input=node('input');input.type='password';input.autocomplete='off';input.required=true;field(form,'Chiave organizzatore precedente, solo per questa conferma iniziale',input);
-    const label=node('label','ownership-confirm'),checkbox=node('input');checkbox.type='checkbox';checkbox.required=true;label.append(checkbox,document.createTextNode('Ho verificato che questo è il mio account Battle.net da nominare organizzatore.'));form.append(label);const button=node('button','button primary','Conferma questo account come organizzatore');button.type='submit';form.append(button);form.addEventListener('submit',event=>{event.preventDefault();const key=input.value;input.value='';accountAction('/account/bootstrap-organizer',{key},button)});section.append(form);target.append(section);
+  range.value = dungeonView.range;
+  $("#dungeon-completion").value = dungeonView.completion;
+  const main = personalMain(state.data, state.selection);
+  if (dungeonView.range === "mine" && !numeric(main?.level)) {
+    const box = empty(
+      "Il mio livello richiede un personaggio visualizzato con livello disponibile.",
+      action(
+        "Tutte le fasce",
+        () => {
+          dungeonView.range = "all";
+          renderDungeons();
+        },
+        true,
+      ),
+    );
+    if (!main) box.append(action("Cambia personaggio", () => openEditor()));
+    intro.append(box);
   }
-  if(me.organizer){
-    const section=node('section','detail-section');section.append(node('h2',null,'Accessi degli organizzatori'));const output=node('div');
-    const load=action('Gestisci ruoli e sessioni',async()=>{load.disabled=true;try{const data=await api('/account/admin/accounts');output.replaceChildren();const form=node('form','shared-form'),select=field(form,'Account verificato',selectOptions(data.accounts.map(a=>[a.id,`${a.display_name} · ID ${a.subject}${a.organizer?' · Organizzatore':''}`]))),role=field(form,'Ruolo',selectOptions([['member','Membro'],['organizer','Organizzatore']]));const button=node('button','button primary','Salva ruolo');button.type='submit';form.append(button);form.addEventListener('submit',event=>{event.preventDefault();accountAction('/account/admin/roles',{account_id:select.value,role:role.value},button)});const revoke=action('Revoca le sessioni dell’account selezionato',()=>accountAction('/account/admin/revoke-sessions',{account_id:select.value},revoke));form.append(revoke);output.append(form);}catch(error){$('#account-message').textContent=error.message;}finally{load.disabled=false;}});section.append(load,output);target.append(section);
+  if (!main && dungeonView.completion !== "all" && dungeonView.range !== "mine")
+    intro.append(
+      empty(
+        "Seleziona un personaggio per filtrare i completamenti.",
+        action("Mostra tutto il catalogo", showAllDungeons),
+      ),
+    );
+  if (shared.error)
+    intro.append(node("p", "availability", "Conferme non aggiornate: mostriamo gli ultimi dati ricevuti."));
+  if (!shared.snapshot && dungeonView.completion !== "all") {
+    list.append(empty(shared.error || "Caricamento delle conferme condivise..."));
+    return;
+  }
+  const confirmations = shared.snapshot?.manual_completions || [],
+    recommended = new Set(
+      filterDungeons(shared.catalog, main, confirmations, {}, shared.snapshot?.completion_overrides || []).map(
+        (d) => d.id,
+      ),
+    );
+  const results = filterDungeons(
+    shared.catalog,
+    main,
+    confirmations,
+    dungeonView,
+    shared.snapshot?.completion_overrides || [],
+  ).sort((a, b) => (a.recommended_min ?? 999) - (b.recommended_min ?? 999) || a.name.localeCompare(b.name, "en"));
+  for (const d of results) {
+    const card = node("article", `dungeon-card${recommended.has(d.id) ? " recommended" : ""}`);
+    card.dataset.dungeonId = d.id;
+    const top = node("div", "dungeon-summary"),
+      identity = node("div"),
+      level = node("div", "dungeon-level");
+    identity.append(node("h2", null, d.name), node("p", "muted", d.zone || "Zona non disponibile"));
+    level.append(
+      node("small", null, "LVL"),
+      node("strong", null, verifiedRange(d) ? `${d.recommended_min}\u2013${d.recommended_max}` : "Fascia sconosciuta"),
+    );
+    top.append(identity, level);
+    card.append(top);
+    const open = dungeonView.expanded.has(d.id),
+      button = action("Dettagli", () => {
+        if (dungeonView.expanded.has(d.id)) dungeonView.expanded.delete(d.id);
+        else dungeonView.expanded.add(d.id);
+        renderDungeons();
+        document.querySelector(`[data-dungeon-id="${d.id}"] > button`)?.focus();
+      });
+    button.setAttribute("aria-label", `Dettagli di ${d.name}`);
+    button.setAttribute("aria-expanded", String(open));
+    button.setAttribute("aria-controls", "dungeon-details-" + d.id);
+    card.append(button);
+    const details = node("div", "dungeon-details");
+    details.id = "dungeon-details-" + d.id;
+    details.hidden = !open;
+    if (open) details.append(dungeonDetails(d));
+    card.append(details);
+    list.append(card);
+  }
+  if (!results.length)
+    list.append(
+      empty("Nessuna istanza corrisponde ai filtri.", action("Mostra tutto il catalogo", showAllDungeons, true)),
+    );
+  sources.append(node("p", "muted", shared.catalog.notes));
+  for (const source of Object.values(shared.catalog.sources)) {
+    const p = node("p"),
+      a = node("a", null, source.title);
+    a.href = source.url;
+    a.target = "_blank";
+    a.rel = "noopener";
+    p.append(a, node("small", "freshness", `Verificato il ${source.checked_at}`));
+    sources.append(p);
   }
 }
-const proposalTarget={id:null,data:null,error:'',loading:false,sequence:0};
-async function loadProposalTarget(force=false){const id=requestedProposal();if(!id||!shared.me||!ACCOUNT_MODE){renderProposalTarget();return;}if(!force&&proposalTarget.id===id&&(proposalTarget.loading||proposalTarget.data))return;const sequence=++proposalTarget.sequence;proposalTarget.id=id;proposalTarget.loading=true;proposalTarget.error='';proposalTarget.data=null;renderProposalTarget();try{const data=await api('/proposals/'+id);if(sequence!==proposalTarget.sequence||requestedProposal()!==id)return;proposalTarget.data=data;}catch(error){if(sequence===proposalTarget.sequence)proposalTarget.error=error.message;}finally{if(sequence===proposalTarget.sequence){proposalTarget.loading=false;renderProposalTarget();}}}
-function renderProposalTarget(){const target=$('#proposal-destination'),id=requestedProposal();target.replaceChildren();if(!id)return;const box=node('section','participant-box');box.append(node('h2',null,'Proposta condivisa'));const back=action('Torna a Quando?',()=>navigate('calendar'));
- if(!shared.me||!ACCOUNT_MODE)box.append(node('p',null,'Accedi con Battle.net per aprire questa proposta. Nessun posto viene prenotato aprendo il link.'),action('Accedi con Battle.net',beginLogin,true));
- else if(proposalTarget.loading||proposalTarget.id!==id)box.append(node('p','muted','Caricamento della proposta...'));
- else if(proposalTarget.error)box.append(node('p','availability',proposalTarget.error));
- else if(proposalTarget.data){const data=proposalTarget.data;if(data.status==='active'&&Date.parse(data.proposal.starts_at)+3600000>sharedNow().getTime())box.append(groupCard(data.proposal,data.proposal));else box.append(node('p','availability',data.status==='cancelled'?'Questa proposta è stata annullata.':'Questa proposta è scaduta.'));}
- box.append(back);target.append(box);
+function dungeonDetails(d) {
+  const content = node("div"),
+    completions = shared.snapshot?.manual_completions || [];
+  content.append(
+    node(
+      "p",
+      "muted",
+      "Missing include chi non ha un completamento verificato: le statistiche mancanti restano sconosciute. Gli orari indicano osservazioni, non la data della run.",
+    ),
+  );
+  const all = completionPeople(d, state.data.members, completions, shared.snapshot?.completion_overrides || []),
+    visible = completionPeople(d, guildDisplayData().members, completions, shared.snapshot?.completion_overrides || []);
+  for (const [title, people] of [
+    ["Completed", all.completed],
+    ["Missing", visible.missing],
+  ]) {
+    const section = node("section", "dungeon-people");
+    section.append(node("h3", null, title));
+    if (!shared.snapshot) section.append(node("p", "muted", "Conferme non disponibili."));
+    else if (!people.length)
+      section.append(
+        node(
+          "p",
+          "muted",
+          title === "Missing" && !verifiedRange(d)
+            ? "Fascia sconosciuta: idoneit\u00e0 non determinabile."
+            : title === "Completed"
+              ? "Nessun completamento confermato."
+              : "Nessun personaggio idoneo senza conferma.",
+        ),
+      );
+    else {
+      const icons = node("div", "completion-icons");
+      for (const m of people) {
+        const proof = completionState(m, d, completions, shared.snapshot?.completion_overrides || []);
+        const label = `${m.name} \u00b7 ${proof.provenance}${proof.observed_at ? " \u00b7 osservato il " + formatDate(proof.observed_at) : ""}`;
+        icons.append(characterPeek(m, label, label));
+      }
+      section.append(icons);
+    }
+    content.append(section);
+  }
+  const source = shared.catalog.sources[d.range_source || d.source];
+  if (source) {
+    const a = node("a", "range-source", "Fonte della fascia consigliata");
+    a.href = source.url;
+    a.target = "_blank";
+    a.rel = "noopener";
+    content.append(a);
+  }
+  if (d.wowhead_url) {
+    const a = node("a", "button quiet", "More details");
+    a.href = d.wowhead_url;
+    a.target = "_blank";
+    a.rel = "noopener";
+    content.append(a);
+  }
+  if (!shared.me) {
+    content.append(action("Accedi con Battle.net per confermare", connectDialog));
+    return content;
+  }
+  const members = ownSelected();
+  if (!members.length) {
+    content.append(
+      empty(
+        "Scegli un personaggio verificato del tuo account.",
+        action("Cambia personaggio", () => openEditor()),
+      ),
+    );
+    return content;
+  }
+  const form = node("form", "shared-form"),
+    character = field(form, "Personaggio selezionato", selectOptions(members.map((m) => [String(m.id), m.name]))),
+    mode = field(
+      form,
+      "Conferma o correzione",
+      selectOptions([
+        ["true", "Confermo il completamento"],
+        ["false", "Correggi: non completato"],
+        ["auto", "Ripristina rilevamento automatico"],
+      ]),
+    );
+  if (fullCompletion(completions, members[0].id, d.id)) mode.value = "false";
+  if (
+    (shared.snapshot?.completion_overrides || []).some(
+      (c) => c.dungeon_id === d.id && String(c.character_id) === String(members[0].id),
+    )
+  )
+    mode.value = "auto";
+  form.append(
+    node(
+      "p",
+      "muted",
+      "La correzione manuale prevale sulle scansioni successive, finché non ripristini il rilevamento automatico.",
+    ),
+  );
+  const button = node("button", "button primary", "Salva conferma condivisa"),
+    feedback = node("p", "availability");
+  feedback.setAttribute("role", "status");
+  feedback.textContent = dungeonView.errors[d.id] || "";
+  button.type = "submit";
+  form.append(button, feedback);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    delete dungeonView.errors[d.id];
+    await mutateShared(
+      "/completion",
+      {
+        dungeon_id: d.id,
+        character_id: character.value,
+        completed: mode.value === "auto" ? null : mode.value === "true",
+      },
+      button,
+      feedback,
+    );
+  });
+  content.append(form);
+  return content;
 }
-function renderCalendar(){
+function roleLabel(role) {
+  return { tank: "Tank", healer: "Healer", dps: "DPS" }[role] || role;
+}
+function quotaText(quota) {
+  return `Proposte questa settimana · ${quota.used}/${quota.limit} · ${quota.remaining} disponibili. Per account Battle.net · riparte lunedì alle 00:00${quota.week_end ? " (" + formatDate(quota.week_end) + ")" : ""}.`;
+}
+async function refreshQuota() {
+  if (!ACCOUNT_MODE || !shared.me) return;
+  try {
+    const current = await api("/account/session");
+    if (current.authenticated && current.account_id === shared.me.account_id)
+      shared.me.proposal_quota = current.proposal_quota;
+    else if (!current.authenticated) shared.me = null;
+  } catch (_) {}
+}
+function requestedProposal() {
+  const id = new URLSearchParams(location.hash.split("?")[1]).get("proposal");
+  return /^[a-f0-9-]{32,36}$/.test(id || "") ? id : null;
+}
+function beginLogin() {
+  if (!shared.url) {
+    navigate("account");
+    return;
+  }
+  const target = requestedProposal();
+  location.assign(
+    shared.url +
+      (ACCOUNT_MODE ? "/auth/login" : "/auth/entry") +
+      (target ? "?proposal=" + encodeURIComponent(target) : ""),
+  );
+}
+async function persistPersonal(next) {
+  state.preferenceError = "";
+  if (ACCOUNT_MODE) {
+    if (!shared.me) {
+      navigate("account");
+      return false;
+    }
+    try {
+      shared.me = await api("/account/preferences", { ...next, version: shared.me.preferences.version });
+      state.selection = { ...shared.me.preferences };
+      return true;
+    } catch (error) {
+      state.preferenceError = error.message;
+      renderPersonal();
+      return false;
+    }
+  }
+  state.selection = next;
+  state.storageError = !saveSelection(next);
+  return true;
+}
+async function accountAction(path, body, button) {
+  button.disabled = true;
+  $("#account-message").textContent = "Operazione in corso…";
+  try {
+    await api(path, body);
+    shared.me = await api("/account/me");
+    state.selection = { ...shared.me.preferences };
+    renderAccount();
+    renderPersonal();
+    renderHome();
+    $("#account-message").textContent = "Operazione completata.";
+  } catch (error) {
+    $("#account-message").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+async function logoutAccount(all = false, feedback = "#account-message") {
+  try {
+    await api(all ? "/account/logout-all" : "/auth/logout", {});
+    shared.me = null;
+    resetAuction();
+    state.selection = { ids: [], mainId: null, dismissed: true };
+    shared.pending.clear();
+    renderHome();
+    renderPersonal();
+    renderCalendar();
+    renderAccount();
+    renderHeader();
+    navigate("account");
+  } catch (error) {
+    $(feedback).textContent = error.message;
+  }
+}
+function renderAccount() {
+  const target = $("#account-content");
+  if (!target) return;
+  target.replaceChildren();
+  if (location.hash.includes("?login=")) {
+    shared.loginOutcome = new URLSearchParams(location.hash.split("?")[1]).get("login");
+    const target = requestedProposal();
+    history.replaceState(null, "", "#account" + (target ? "?proposal=" + target : ""));
+  }
+  const messages = {
+    denied: "Hai annullato il consenso Battle.net. Puoi riprovare quando vuoi.",
+    invalid_state: "Autorizzazione scaduta, non valida o già utilizzata. Avvia un nuovo accesso.",
+    invalid_code: "Autorizzazione Battle.net non valida. Riprova.",
+    failed: "Battle.net non ha completato la verifica dell’identità. Riprova tra poco.",
+    disabled: "Questo account non è abilitato.",
+  };
+  if (messages[shared.loginOutcome]) target.append(node("p", "availability", messages[shared.loginOutcome]));
+  if (shared.loginOutcome?.startsWith("failed_")) {
+    const status = shared.loginOutcome.match(/_(\d{3})$/)?.[1];
+    const phase = shared.loginOutcome.includes("token_exchange")
+      ? "scambio dell’autorizzazione"
+      : shared.loginOutcome.includes("userinfo")
+        ? "verifica dell’identità"
+        : "completamento dell’accesso";
+    target.append(
+      node(
+        "p",
+        "availability",
+        `Battle.net: ${phase} non riuscito${status ? ` (HTTP ${status})` : ""}. Nessuna proprietà di personaggi è stata attribuita. Riprova con un nuovo accesso.`,
+      ),
+    );
+  }
+  if (!ACCOUNT_MODE || !shared.me) {
+    target.append(
+      empty(
+        "Accedi con Battle.net per verificare i tuoi personaggi e sincronizzare il personaggio visualizzato.",
+        action("Accedi con Battle.net", beginLogin, true),
+      ),
+    );
+    if (!ACCOUNT_MODE)
+      target.append(
+        node(
+          "p",
+          "muted",
+          "L’area personale si apre sul dominio personale GuildBase. La bacheca pubblica resta consultabile senza accesso.",
+        ),
+      );
+    return;
+  }
+  const me = shared.me;
+  target.append(
+    node("h2", null, me.display_name),
+    node("p", null, "Identità Battle.net verificata"),
+    node(
+      "p",
+      "muted",
+      `ID Battle.net: ${me.subject} · ${me.organizer ? "Organizzatore" : "Membro"} · accesso valido fino al ${formatDate(me.session_expires_at)}`,
+    ),
+  );
+  const controls = node("div", "actions");
+  controls.append(
+    action("Esci", () => logoutAccount()),
+    action("Esci da tutti i dispositivi", () => logoutAccount(true)),
+  );
+  target.append(controls);
+  if (me.proposal_quota)
+    target.append(
+      node("p", "muted", quotaText(me.proposal_quota)),
+      node(
+        "p",
+        "muted",
+        "Chi propone per primo uno slot libero sceglie il dungeon. Le proposte annullate restano nel conteggio fino alla scadenza della finestra.",
+      ),
+    );
+  const ownership = node("section", "detail-section");
+  ownership.append(
+    node("h2", null, "Personaggi Forever EU"),
+    node(
+      "p",
+      ["failed", "unavailable", "expired"].includes(me.ownership?.outcome) ? "availability" : "muted",
+      me.ownership?.message || "Identità verificata; proprietà dei personaggi non ancora disponibile.",
+    ),
+    node(
+      "p",
+      null,
+      `${me.character_ids.length} personaggi del roster con proprietà verificata e associazione disponibile.`,
+    ),
+  );
+  if (me.ownership) {
+    ownership.append(
+      node(
+        "small",
+        "freshness",
+        `Verifica: ${formatDate(me.ownership.observed_at)}${me.ownership.http_status ? ` · HTTP ${me.ownership.http_status}` : ""}`,
+      ),
+    );
+    if (["failed", "unavailable"].includes(me.ownership.outcome))
+      ownership.append(node("small", "freshness", me.ownership.endpoint));
+  }
+  ownership.append(
+    action("Aggiorna verifica Battle.net", beginLogin),
+    action("Cambia personaggio", () => openEditor(), true),
+  );
+  target.append(ownership);
+  if (me.association_conflicts?.length) {
+    const section = node("details", "catalog-notes");
+    section.append(
+      node("summary", null, "Collega un profilo precedente senza perdere le prenotazioni"),
+      node(
+        "p",
+        "muted",
+        "Alcuni personaggi verificati risultano associati a un profilo precedente. Il collegamento richiede il vecchio invito e la verifica Battle.net di tutti i suoi personaggi. Non vengono usati nickname o selezioni del browser per stabilire l’identità.",
+      ),
+    );
+    const form = node("form", "shared-form"),
+      input = node("input");
+    input.type = "password";
+    input.autocomplete = "off";
+    input.required = true;
+    field(form, "Invito precedente, soltanto per la migrazione", input);
+    const button = node("button", "button primary", "Collega profilo precedente");
+    button.type = "submit";
+    form.append(button);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const invite = input.value.trim();
+      input.value = "";
+      accountAction("/account/link-legacy", { invite }, button);
+    });
+    section.append(form);
+    target.append(section);
+  }
+  if (me.bootstrap_available) {
+    const section = node("details", "catalog-notes");
+    section.append(
+      node("summary", null, "Conferma iniziale dell’organizzatore"),
+      node(
+        "p",
+        "muted",
+        `Questa operazione assegna il ruolo soltanto all’account Battle.net verificato mostrato qui (ID ${me.subject}). L’ordine di accesso non attribuisce alcun privilegio.`,
+      ),
+    );
+    const form = node("form", "shared-form"),
+      input = node("input");
+    input.type = "password";
+    input.autocomplete = "off";
+    input.required = true;
+    field(form, "Chiave organizzatore precedente, solo per questa conferma iniziale", input);
+    const label = node("label", "ownership-confirm"),
+      checkbox = node("input");
+    checkbox.type = "checkbox";
+    checkbox.required = true;
+    label.append(
+      checkbox,
+      document.createTextNode("Ho verificato che questo è il mio account Battle.net da nominare organizzatore."),
+    );
+    form.append(label);
+    const button = node("button", "button primary", "Conferma questo account come organizzatore");
+    button.type = "submit";
+    form.append(button);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const key = input.value;
+      input.value = "";
+      accountAction("/account/bootstrap-organizer", { key }, button);
+    });
+    section.append(form);
+    target.append(section);
+  }
+  if (me.organizer) {
+    const section = node("section", "detail-section");
+    section.append(node("h2", null, "Accessi degli organizzatori"));
+    const output = node("div");
+    const load = action("Gestisci ruoli e sessioni", async () => {
+      load.disabled = true;
+      try {
+        const data = await api("/account/admin/accounts");
+        output.replaceChildren();
+        const form = node("form", "shared-form"),
+          select = field(
+            form,
+            "Account verificato",
+            selectOptions(
+              data.accounts.map((a) => [
+                a.id,
+                `${a.display_name} · ID ${a.subject}${a.organizer ? " · Organizzatore" : ""}`,
+              ]),
+            ),
+          ),
+          role = field(
+            form,
+            "Ruolo",
+            selectOptions([
+              ["member", "Membro"],
+              ["organizer", "Organizzatore"],
+            ]),
+          );
+        const button = node("button", "button primary", "Salva ruolo");
+        button.type = "submit";
+        form.append(button);
+        form.addEventListener("submit", (event) => {
+          event.preventDefault();
+          accountAction("/account/admin/roles", { account_id: select.value, role: role.value }, button);
+        });
+        const revoke = action("Revoca le sessioni dell’account selezionato", () =>
+          accountAction("/account/admin/revoke-sessions", { account_id: select.value }, revoke),
+        );
+        form.append(revoke);
+        output.append(form);
+      } catch (error) {
+        $("#account-message").textContent = error.message;
+      } finally {
+        load.disabled = false;
+      }
+    });
+    section.append(load, output);
+    target.append(section);
+  }
+}
+const proposalTarget = { id: null, data: null, error: "", loading: false, sequence: 0 };
+async function loadProposalTarget(force = false) {
+  const id = requestedProposal();
+  if (!id || !shared.me || !ACCOUNT_MODE) {
+    renderProposalTarget();
+    return;
+  }
+  if (!force && proposalTarget.id === id && (proposalTarget.loading || proposalTarget.data)) return;
+  const sequence = ++proposalTarget.sequence;
+  proposalTarget.id = id;
+  proposalTarget.loading = true;
+  proposalTarget.error = "";
+  proposalTarget.data = null;
   renderProposalTarget();
-  const quota=$('#proposal-usage');quota.replaceChildren();if(shared.me?.proposal_quota)quota.append(node('strong',null,quotaText(shared.me.proposal_quota)));else if(shared.me)quota.append(node('p','muted','Utilizzo delle proposte non disponibile.'));else quota.append(node('p','muted','Accedi per vedere le tue proposte disponibili.'));sharedStatus();const list=$("#agenda-list"),past=$("#past-groups");list.replaceChildren();past.replaceChildren();
-  if(!shared.snapshot){list.append(empty(shared.error||"Caricamento agenda condivisa…"));return;}
-  if(shared.error)list.append(node("p","availability","Mostriamo l’ultima agenda ricevuta. Aggiorna prima di confermare la disponibilità."));
-  const now=sharedNow().getTime();
-  for(const slot of visibleCalendarSlots(shared.snapshot.slots,new Date(now))){const group=shared.snapshot.groups.find(g=>g.slot===slot.slot&&!g.cancelled);list.append(groupCard(slot,group));}
-  for(const group of shared.snapshot.groups.filter(g=>Date.parse(g.starts_at)+3600000<=now))past.append(groupCard(group,group,true));
-  if(!past.children.length)past.append(empty("Nessun gruppo passato conservato."));
+  try {
+    const data = await api("/proposals/" + id);
+    if (sequence !== proposalTarget.sequence || requestedProposal() !== id) return;
+    proposalTarget.data = data;
+  } catch (error) {
+    if (sequence === proposalTarget.sequence) proposalTarget.error = error.message;
+  } finally {
+    if (sequence === proposalTarget.sequence) {
+      proposalTarget.loading = false;
+      renderProposalTarget();
+    }
+  }
 }
-function groupCard(slot,group,readonly=false){
-  const card=node("article","group-card");card.dataset.slot=slot.slot;card.append(node("h2",null,formatDate(slot.starts_at)));
-  if(group){card.append(node("h3",null,dungeonById(group.dungeon_id)?.name||group.dungeon_id));if(group.cancelled)card.append(node("p","availability","Proposta annullata"));
-    const people=node("ul","party-list");for(const role of ['tank','healer','dps']){const booked=group.participants.filter(p=>p.role===role),capacity=role==='dps'?3:1;const row=node("li");row.append(node("strong",null,`${roleLabel(role)} · ${capacity-booked.length} posti liberi su ${capacity}`));for(const p of booked)row.append(node("span",p.confirmed_revision!==group.revision?"availability":null,`${p.nickname} · ${characterName(p.character_id)}${p.confirmed_revision!==group.revision?" · Dungeon cambiato: da riconfermare":""}`));people.append(row);}card.append(people);
-    if(!readonly)card.append(action("Apri gruppo",()=>groupDialog(slot,group)));}
-  else if(Date.parse(slot.starts_at)<=sharedNow().getTime()){card.append(node("p","muted","Partenza passata: nuove proposte non disponibili."));}
-  else{card.append(node("p","muted","Orario disponibile · 1 Tank, 1 Healer, 3 DPS"),action("Proponi dungeon",()=>groupDialog(slot,null),true));}
+function renderProposalTarget() {
+  const target = $("#proposal-destination"),
+    id = requestedProposal();
+  target.replaceChildren();
+  if (!id) return;
+  const box = node("section", "participant-box");
+  box.append(node("h2", null, "Proposta condivisa"));
+  const back = action("Torna a Quando?", () => navigate("calendar"));
+  if (!shared.me || !ACCOUNT_MODE)
+    box.append(
+      node(
+        "p",
+        null,
+        "Accedi con Battle.net per aprire questa proposta. Nessun posto viene prenotato aprendo il link.",
+      ),
+      action("Accedi con Battle.net", beginLogin, true),
+    );
+  else if (proposalTarget.loading || proposalTarget.id !== id)
+    box.append(node("p", "muted", "Caricamento della proposta..."));
+  else if (proposalTarget.error) box.append(node("p", "availability", proposalTarget.error));
+  else if (proposalTarget.data) {
+    const data = proposalTarget.data;
+    if (data.status === "active" && Date.parse(data.proposal.starts_at) + 3600000 > sharedNow().getTime())
+      box.append(groupCard(data.proposal, data.proposal));
+    else
+      box.append(
+        node(
+          "p",
+          "availability",
+          data.status === "cancelled" ? "Questa proposta è stata annullata." : "Questa proposta è scaduta.",
+        ),
+      );
+  }
+  box.append(back);
+  target.append(box);
+}
+function renderCalendar() {
+  renderProposalTarget();
+  const quota = $("#proposal-usage");
+  quota.replaceChildren();
+  if (shared.me?.proposal_quota) quota.append(node("strong", null, quotaText(shared.me.proposal_quota)));
+  else if (shared.me) quota.append(node("p", "muted", "Utilizzo delle proposte non disponibile."));
+  else quota.append(node("p", "muted", "Accedi per vedere le tue proposte disponibili."));
+  sharedStatus();
+  const list = $("#agenda-list"),
+    past = $("#past-groups");
+  list.replaceChildren();
+  past.replaceChildren();
+  if (!shared.snapshot) {
+    list.append(empty(shared.error || "Caricamento agenda condivisa…"));
+    return;
+  }
+  if (shared.error)
+    list.append(
+      node("p", "availability", "Mostriamo l’ultima agenda ricevuta. Aggiorna prima di confermare la disponibilità."),
+    );
+  const now = sharedNow().getTime();
+  for (const slot of visibleCalendarSlots(shared.snapshot.slots, new Date(now))) {
+    const group = shared.snapshot.groups.find((g) => g.slot === slot.slot && !g.cancelled);
+    list.append(groupCard(slot, group));
+  }
+  for (const group of shared.snapshot.groups.filter((g) => Date.parse(g.starts_at) + 3600000 <= now))
+    past.append(groupCard(group, group, true));
+  if (!past.children.length) past.append(empty("Nessun gruppo passato conservato."));
+}
+function groupCard(slot, group, readonly = false) {
+  const card = node("article", "group-card");
+  card.dataset.slot = slot.slot;
+  card.append(node("h2", null, formatDate(slot.starts_at)));
+  if (group) {
+    card.append(node("h3", null, dungeonById(group.dungeon_id)?.name || group.dungeon_id));
+    if (group.cancelled) card.append(node("p", "availability", "Proposta annullata"));
+    const people = node("ul", "party-list");
+    for (const role of ["tank", "healer", "dps"]) {
+      const booked = group.participants.filter((p) => p.role === role),
+        capacity = role === "dps" ? 3 : 1;
+      const row = node("li");
+      row.append(node("strong", null, `${roleLabel(role)} · ${capacity - booked.length} posti liberi su ${capacity}`));
+      for (const p of booked)
+        row.append(
+          node(
+            "span",
+            p.confirmed_revision !== group.revision ? "availability" : null,
+            `${p.nickname} · ${characterName(p.character_id)}${p.confirmed_revision !== group.revision ? " · Dungeon cambiato: da riconfermare" : ""}`,
+          ),
+        );
+      people.append(row);
+    }
+    card.append(people);
+    if (!readonly) card.append(action("Apri gruppo", () => groupDialog(slot, group)));
+  } else if (Date.parse(slot.starts_at) <= sharedNow().getTime()) {
+    card.append(node("p", "muted", "Partenza passata: nuove proposte non disponibili."));
+  } else {
+    card.append(
+      node("p", "muted", "Orario disponibile · 1 Tank, 1 Healer, 3 DPS"),
+      action("Proponi dungeon", () => groupDialog(slot, null), true),
+    );
+  }
   return card;
 }
-function groupDialog(slot,group){
-  if(!shared.me){connectDialog();return;}
-  const content=sharedDialog(`${group?"Gestisci gruppo":"Proponi un gruppo"} · ${formatDate(slot.starts_at)}`),members=ownSelected();
-  const booked=group?.participants.find(p=>p.participant_id===shared.me.id),bookedMember=state.data.members.find(m=>String(m.id)===booked?.character_id);
-  if(bookedMember&&!members.includes(bookedMember)&&shared.me.character_ids.includes(String(bookedMember.id)))members.push(bookedMember);
-  if(shared.error)content.append(node("p","availability",shared.error));
-  const mine=group?.participants.find(p=>p.participant_id===shared.me.id),creator=group?.creator_id===shared.me.id;
-  const form=node("form","shared-form");let dungeon;
-  if(!group||creator){dungeon=field(form,"Dungeon da cinque giocatori",selectOptions(shared.catalog.dungeons.filter(d=>d.party_size===5).map(d=>[d.id,d.name])));if(group)dungeon.value=group.dungeon_id;}
-  else content.append(node("p",null,dungeonById(group.dungeon_id)?.name||group.dungeon_id));
-  if(!members.length)form.append(node("p","availability","Scegli un personaggio verificato prima di prenotare. Puoi proporre anche senza prenotare."));
-  const character=field(form,"Personaggio per il posto",selectOptions(members.map(m=>[String(m.id),m.name]),group?"Scegli un personaggio":"Non prenotare un posto"));if(mine&&members.some(m=>String(m.id)===mine.character_id))character.value=mine.character_id;else if(members[0])character.value=String(members[0].id);
-  const role=field(form,"Ruolo",selectOptions([['tank','Tank'],['healer','Healer'],['dps','DPS']]));if(mine)role.value=mine.role;
-  if(!group||members.length){const button=node("button","button primary",group?(mine?"Salva e riconferma posto":"Prenota posto"):"Pubblica proposta");button.type="submit";form.append(button);form.addEventListener("submit",event=>{event.preventDefault();if(group&&!character.value){$("#shared-message").textContent="Scegli un personaggio selezionato e associato.";return;}mutateShared(group?'/reserve':'/propose',{slot:slot.slot,...(!group?{dungeon_id:dungeon.value}:{revision:group.revision}),...(character.value?{character_id:character.value,role:role.value}:{})},button)});}
+function groupDialog(slot, group) {
+  if (!shared.me) {
+    connectDialog();
+    return;
+  }
+  const content = sharedDialog(`${group ? "Gestisci gruppo" : "Proponi un gruppo"} · ${formatDate(slot.starts_at)}`),
+    members = ownSelected();
+  const booked = group?.participants.find((p) => p.participant_id === shared.me.id),
+    bookedMember = state.data.members.find((m) => String(m.id) === booked?.character_id);
+  if (bookedMember && !members.includes(bookedMember) && shared.me.character_ids.includes(String(bookedMember.id)))
+    members.push(bookedMember);
+  if (shared.error) content.append(node("p", "availability", shared.error));
+  const mine = group?.participants.find((p) => p.participant_id === shared.me.id),
+    creator = group?.creator_id === shared.me.id;
+  const form = node("form", "shared-form");
+  let dungeon;
+  if (!group || creator) {
+    dungeon = field(
+      form,
+      "Dungeon da cinque giocatori",
+      selectOptions(shared.catalog.dungeons.filter((d) => d.party_size === 5).map((d) => [d.id, d.name])),
+    );
+    if (group) dungeon.value = group.dungeon_id;
+  } else content.append(node("p", null, dungeonById(group.dungeon_id)?.name || group.dungeon_id));
+  if (!members.length)
+    form.append(
+      node(
+        "p",
+        "availability",
+        "Scegli un personaggio verificato prima di prenotare. Puoi proporre anche senza prenotare.",
+      ),
+    );
+  const character = field(
+    form,
+    "Personaggio per il posto",
+    selectOptions(
+      members.map((m) => [String(m.id), m.name]),
+      group ? "Scegli un personaggio" : "Non prenotare un posto",
+    ),
+  );
+  if (mine && members.some((m) => String(m.id) === mine.character_id)) character.value = mine.character_id;
+  else if (members[0]) character.value = String(members[0].id);
+  const role = field(
+    form,
+    "Ruolo",
+    selectOptions([
+      ["tank", "Tank"],
+      ["healer", "Healer"],
+      ["dps", "DPS"],
+    ]),
+  );
+  if (mine) role.value = mine.role;
+  if (!group || members.length) {
+    const button = node(
+      "button",
+      "button primary",
+      group ? (mine ? "Salva e riconferma posto" : "Prenota posto") : "Pubblica proposta",
+    );
+    button.type = "submit";
+    form.append(button);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (group && !character.value) {
+        $("#shared-message").textContent = "Scegli un personaggio selezionato e associato.";
+        return;
+      }
+      mutateShared(
+        group ? "/reserve" : "/propose",
+        {
+          slot: slot.slot,
+          ...(!group ? { dungeon_id: dungeon.value } : { revision: group.revision }),
+          ...(character.value ? { character_id: character.value, role: role.value } : {}),
+        },
+        button,
+      );
+    });
+  }
   content.append(form);
-  if(creator){content.append(node("p","availability","Cambiare dungeon richiede la riconferma di tutti i posti già prenotati."));const change=action("Cambia dungeon e richiedi riconferma",()=>mutateShared('/change-dungeon',{slot:slot.slot,dungeon_id:dungeon.value,revision:group.revision},change));content.append(change);}
-  if(mine){const leave=action("Lascia il gruppo",()=>mutateShared('/leave',{slot:slot.slot},leave));content.append(leave);}
-  if(creator){const cancel=action("Annulla proposta",()=>{const box=sharedDialog("Annullare la proposta?");box.append(node("p",null,"Tutti i posti di questo gruppo saranno liberati."));const confirm=action("Conferma annullamento",()=>mutateShared('/cancel',{slot:slot.slot,revision:group.revision},confirm),true);box.append(confirm);});content.append(cancel);}
+  if (creator) {
+    content.append(
+      node("p", "availability", "Cambiare dungeon richiede la riconferma di tutti i posti già prenotati."),
+    );
+    const change = action("Cambia dungeon e richiedi riconferma", () =>
+      mutateShared("/change-dungeon", { slot: slot.slot, dungeon_id: dungeon.value, revision: group.revision }, change),
+    );
+    content.append(change);
+  }
+  if (mine) {
+    const leave = action("Lascia il gruppo", () => mutateShared("/leave", { slot: slot.slot }, leave));
+    content.append(leave);
+  }
+  if (creator) {
+    const cancel = action("Annulla proposta", () => {
+      const box = sharedDialog("Annullare la proposta?");
+      box.append(node("p", null, "Tutti i posti di questo gruppo saranno liberati."));
+      const confirm = action(
+        "Conferma annullamento",
+        () => mutateShared("/cancel", { slot: slot.slot, revision: group.revision }, confirm),
+        true,
+      );
+      box.append(confirm);
+    });
+    content.append(cancel);
+  }
 }
-async function startShared(){
-  try{const responses=await Promise.all([fetch(DATA_ROOT+'data/dungeons.json',{cache:'no-store'}),fetch('service.json',{cache:'no-store'})]);if(responses.some(r=>!r.ok))throw Error();const [catalog,config]=await Promise.all(responses.map(r=>r.json()));if(catalog.version!==1||!Array.isArray(catalog.dungeons))throw Error();shared.catalog=catalog;shared.authMode=ACCOUNT_MODE?'battlenet':config.auth_mode||'legacy';if(config.api_url){const url=new URL(config.api_url);if(url.protocol!=="https:"&&!['127.0.0.1','localhost'].includes(url.hostname))throw Error();shared.url=url.href.replace(/\/$/,'');}}
-  catch(_){shared.error="Catalogo o servizio condiviso non disponibile. Ricarica la pagina.";}
-  if(ACCOUNT_MODE){try{const current=await api('/account/session');shared.me=current.authenticated?current:null;if(shared.me)state.selection={...shared.me.preferences};}catch(_){shared.me=null;}saveInvite(null);}
-  if(ACCOUNT_MODE){$('#view-characters .eyebrow').textContent='IL TUO ACCOUNT BATTLE.NET';$('#view-characters .privacy-note').textContent='Personaggi verificati dal profilo account Forever EU. La scelta del personaggio visualizzato si sincronizzano sui tuoi dispositivi.';$('#onboarding p').textContent='Scegli i tuoi personaggi verificati: li ritroverai sui tuoi dispositivi.';}
-  else if(shared.authMode==='legacy'){try{const credential=sessionStorage.getItem(INVITE_KEY);if(credential){shared.me=await api('/me',null,credential);shared.credential=credential;}}catch(_){saveInvite(null);}}
+async function startShared() {
+  try {
+    const responses = await Promise.all([
+      fetch(DATA_ROOT + "data/dungeons.json", { cache: "no-store" }),
+      fetch("service.json", { cache: "no-store" }),
+    ]);
+    if (responses.some((r) => !r.ok)) throw Error();
+    const [catalog, config] = await Promise.all(responses.map((r) => r.json()));
+    if (catalog.version !== 1 || !Array.isArray(catalog.dungeons)) throw Error();
+    shared.catalog = catalog;
+    shared.authMode = ACCOUNT_MODE ? "battlenet" : config.auth_mode || "legacy";
+    if (config.api_url) {
+      const url = new URL(config.api_url);
+      if (url.protocol !== "https:" && !["127.0.0.1", "localhost"].includes(url.hostname)) throw Error();
+      shared.url = url.href.replace(/\/$/, "");
+    }
+  } catch (_) {
+    shared.error = "Catalogo o servizio condiviso non disponibile. Ricarica la pagina.";
+  }
+  if (ACCOUNT_MODE) {
+    try {
+      const current = await api("/account/session");
+      shared.me = current.authenticated ? current : null;
+      if (shared.me) state.selection = { ...shared.me.preferences };
+    } catch (_) {
+      shared.me = null;
+    }
+    saveInvite(null);
+  }
+  if (ACCOUNT_MODE) {
+    $("#view-characters .eyebrow").textContent = "IL TUO ACCOUNT BATTLE.NET";
+    $("#view-characters .privacy-note").textContent =
+      "Personaggi verificati dal profilo account Forever EU. La scelta del personaggio visualizzato si sincronizzano sui tuoi dispositivi.";
+    $("#onboarding p").textContent = "Scegli i tuoi personaggi verificati: li ritroverai sui tuoi dispositivi.";
+  } else if (shared.authMode === "legacy") {
+    try {
+      const credential = sessionStorage.getItem(INVITE_KEY);
+      if (credential) {
+        shared.me = await api("/me", null, credential);
+        shared.credential = credential;
+      }
+    } catch (_) {
+      saveInvite(null);
+    }
+  }
   renderHeader();
-  renderHome();renderPersonal();renderDungeons();renderCalendar();renderAccount();await refreshAgenda();if(state.route==='auction')openAuction();
+  renderHome();
+  renderPersonal();
+  renderDungeons();
+  renderCalendar();
+  renderAccount();
+  await refreshAgenda();
+  if (state.route === "auction") openAuction();
 }
 function route() {
-  const hashParts=location.hash.slice(1).split('?')[0].split('/'),requested=hashParts[0],known=["home","characters","news","guild","professions","dungeons","calendar","auction","account"];
-  const view=known.includes(requested)?requested:"home";state.route=view;
-  state.professionPage=view==="professions"&&hashParts[1]==="craftables"?"craftables":"rankings";
-  for(const id of known)$("#view-"+id).hidden=id!==view;
-  if(view==="professions"){
-    const craftables=state.professionPage==="craftables";
-    $("#profession-rankings-page").hidden=craftables;$("#craftables-page").hidden=!craftables;
-    for(const link of document.querySelectorAll('[data-profession-page]'))if(link.dataset.professionPage===state.professionPage)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");
+  const hashParts = location.hash.slice(1).split("?")[0].split("/"),
+    requested = hashParts[0],
+    known = ["home", "characters", "news", "guild", "professions", "dungeons", "calendar", "auction", "account"];
+  const view = known.includes(requested) ? requested : "home";
+  state.route = view;
+  state.professionPage = view === "professions" && hashParts[1] === "craftables" ? "craftables" : "rankings";
+  for (const id of known) $("#view-" + id).hidden = id !== view;
+  if (view === "professions") {
+    const craftables = state.professionPage === "craftables";
+    $("#profession-rankings-page").hidden = craftables;
+    $("#craftables-page").hidden = !craftables;
+    for (const link of document.querySelectorAll("[data-profession-page]"))
+      if (link.dataset.professionPage === state.professionPage) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
   }
-  for(const link of document.querySelectorAll('[data-route]')){if(link.dataset.route===view)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");}
-  if(view==="home"&&state.data)renderHome();
-  if(view==="characters"&&state.data)renderPersonal();
-  if(view==="guild"&&state.data)renderGuild();
-  if(view==="news"&&state.data){resetNewsFilters();renderNews();}
-  if(view==="dungeons"&&state.data)renderDungeons();
-  if(view==="calendar"&&state.data){renderCalendar();if(requestedProposal())loadProposalTarget();}
-  if(view==="account"&&state.data)renderAccount();
-  if(view==="auction"&&state.data)openAuction();
-  if(view==="professions"&&state.data)renderProfessions();
-  document.title=`${view==="professions"&&state.professionPage==="craftables"?"Oggetti craftabili · ":""}${ROUTE_LABELS[view]} · Il Magazzino`;$("#view-"+view).append($("#source-status"));renderHeader();
-  $("#current-view-label").textContent=ROUTE_LABELS[view];$("#sidebar-toggle").setAttribute("aria-label",`${$("#main-navigation").hidden?'Apri':'Chiudi'} La tua gilda \u00b7 ${ROUTE_LABELS[view]}`);if(inputModality==='keyboard'){$("#content").tabIndex=-1;$("#content").focus({preventScroll:true});}else{$("#content").removeAttribute('tabindex');if(document.activeElement===$("#content"))$("#content").blur();}window.scrollTo(0,0);
+  for (const link of document.querySelectorAll("[data-route]")) {
+    if (link.dataset.route === view) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  if (view === "home" && state.data) renderHome();
+  if (view === "characters" && state.data) renderPersonal();
+  if (view === "guild" && state.data) renderGuild();
+  if (view === "news" && state.data) {
+    resetNewsFilters();
+    renderNews();
+  }
+  if (view === "dungeons" && state.data) renderDungeons();
+  if (view === "calendar" && state.data) {
+    renderCalendar();
+    if (requestedProposal()) loadProposalTarget();
+  }
+  if (view === "account" && state.data) renderAccount();
+  if (view === "auction" && state.data) openAuction();
+  if (view === "professions" && state.data) renderProfessions();
+  document.title = `${view === "professions" && state.professionPage === "craftables" ? "Oggetti craftabili · " : ""}${ROUTE_LABELS[view]} · Il Magazzino`;
+  $("#view-" + view).append($("#source-status"));
+  renderHeader();
+  $("#current-view-label").textContent = ROUTE_LABELS[view];
+  $("#sidebar-toggle").setAttribute(
+    "aria-label",
+    `${$("#main-navigation").hidden ? "Apri" : "Chiudi"} La tua gilda \u00b7 ${ROUTE_LABELS[view]}`,
+  );
+  if (inputModality === "keyboard") {
+    $("#content").tabIndex = -1;
+    $("#content").focus({ preventScroll: true });
+  } else {
+    $("#content").removeAttribute("tabindex");
+    if (document.activeElement === $("#content")) $("#content").blur();
+  }
+  window.scrollTo(0, 0);
 }
 function navigate(view) {
-  if(location.hash!==`#${view}`)history.pushState(null,"",`#${view}`);
+  if (location.hash !== `#${view}`) history.pushState(null, "", `#${view}`);
   route();
 }
 async function start() {
   try {
-    const response=await fetch(DATA_ROOT+"data/site.json",{cache:"no-store"});if(!response.ok)throw Error("Dati non disponibili");
-    const data=await response.json();if(!Array.isArray(data.members)||!Array.isArray(data.events))throw Error("Formato dati non disponibile");state.data=data;
-    try {const response=await fetch(DATA_ROOT+"data/players.json",{cache:"no-store"});if(!response.ok)throw Error();const mapping=await response.json();if(mapping.version!==1||!Array.isArray(mapping.players)||mapping.players.some(p=>typeof p.nickname!=="string"||!Array.isArray(p.character_ids)))throw Error();state.mapping=mapping;}catch(_){state.mappingError=true;}
-    state.selection=readSelection();
-    const status=$("#source-status");status.dataset.status=data.scan?.status||"error";
-    status.textContent=data.scan?.status==="ok"?"Roster aggiornato. Tutti i dati disponibili sono stati verificati.":data.scan?.status==="partial"?"Roster aggiornato · alcuni dettagli non sono disponibili. Gli ultimi valori validi sono conservati.":data.scan?.message||"Mostriamo gli ultimi dati disponibili.";
-    renderHome();renderPersonal();renderGuild();renderProfessions();
+    const response = await fetch(DATA_ROOT + "data/site.json", { cache: "no-store" });
+    if (!response.ok) throw Error("Dati non disponibili");
+    const data = await response.json();
+    if (!Array.isArray(data.members) || !Array.isArray(data.events)) throw Error("Formato dati non disponibile");
+    state.data = data;
+    try {
+      const response = await fetch(DATA_ROOT + "data/players.json", { cache: "no-store" });
+      if (!response.ok) throw Error();
+      const mapping = await response.json();
+      if (
+        mapping.version !== 1 ||
+        !Array.isArray(mapping.players) ||
+        mapping.players.some((p) => typeof p.nickname !== "string" || !Array.isArray(p.character_ids))
+      )
+        throw Error();
+      state.mapping = mapping;
+    } catch (_) {
+      state.mappingError = true;
+    }
+    state.selection = readSelection();
+    const status = $("#source-status");
+    status.dataset.status = data.scan?.status || "error";
+    status.textContent =
+      data.scan?.status === "ok"
+        ? "Roster aggiornato. Tutti i dati disponibili sono stati verificati."
+        : data.scan?.status === "partial"
+          ? "Roster aggiornato · alcuni dettagli non sono disponibili. Gli ultimi valori validi sono conservati."
+          : data.scan?.message || "Mostriamo gli ultimi dati disponibili.";
+    renderHome();
+    renderPersonal();
+    renderGuild();
+    renderProfessions();
     renderNews();
-    route();startShared();
-  } catch(_){$("#source-status").dataset.status="error";$("#source-status").textContent="Impossibile caricare i dati. Ricarica la pagina tra poco.";}
+    route();
+    startShared();
+  } catch (_) {
+    $("#source-status").dataset.status = "error";
+    $("#source-status").textContent = "Impossibile caricare i dati. Ricarica la pagina tra poco.";
+  }
 }
-if(typeof document!=="undefined") {
-  $('.skip-link').addEventListener('click',event=>{event.preventDefault();inputModality='keyboard';$('#content').tabIndex=-1;$('#content').focus({preventScroll:true});$('#content').scrollIntoView({block:'start'});});
-  document.addEventListener('pointerdown',event=>{inputModality='pointer';$('#content').removeAttribute('tabindex');if(document.activeElement===$('#content'))$('#content').blur();if(event.pointerType==='touch')lastTouchAt=Date.now();if(!event.target.closest('.character-peek'))dismissPeeks();if(matchMedia('(max-width:700px)').matches&&!$('#main-navigation').hidden&&!event.target.closest('#main-navigation,#sidebar-toggle'))setSidebar(false);},{capture:true});
-  document.addEventListener('keydown',event=>{if(['Tab','Enter',' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key))inputModality='keyboard';if(event.key==='Escape'){dismissPeeks();if(matchMedia('(max-width:700px)').matches&&!$('#main-navigation').hidden)setSidebar(false,{restoreFocus:true});}},{capture:true});
-  function headerGeometry(){document.documentElement.style.setProperty('--header-height',$('.site-header').getBoundingClientRect().height+'px');document.documentElement.style.setProperty('--usable-height',(window.visualViewport?.height||innerHeight)+'px');}
-  if(typeof ResizeObserver!=='undefined')new ResizeObserver(headerGeometry).observe($('.site-header'));window.addEventListener('resize',headerGeometry);window.visualViewport?.addEventListener('resize',headerGeometry);headerGeometry();
-  matchMedia('(max-width:700px)').addEventListener('change',event=>setSidebar(!event.matches));
-  $('#bnet-entry').addEventListener('click',event=>{event.preventDefault();if(ACCOUNT_MODE&&shared.me){$('#account-dropdown').hidden=!$('#account-dropdown').hidden;renderHeader();}else beginLogin();});
-  $('#header-logout').addEventListener('click',()=>logoutAccount(false,'#header-account-message'));
-  document.addEventListener('click',event=>{if(!event.target.closest('.account-menu')){$('#account-dropdown').hidden=true;renderHeader();}});
-  document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!$('#account-dropdown').hidden){$('#account-dropdown').hidden=true;renderHeader();$('#bnet-entry').focus();}});
-  let sidebarOpen=!matchMedia('(max-width:700px)').matches;try{const saved=localStorage.getItem('magaz.sidebar');if(saved!==null)sidebarOpen=saved==='open';}catch(_){}setSidebar(sidebarOpen);
-  $('#sidebar-toggle').addEventListener('click',()=>{sidebarOpen=$('#main-navigation').hidden;setSidebar(sidebarOpen,{focusMenu:inputModality==='keyboard',restoreFocus:!sidebarOpen&&inputModality==='keyboard'});try{localStorage.setItem('magaz.sidebar',sidebarOpen?'open':'closed')}catch(_){}});
-  $("#refresh-agenda").addEventListener("click",refreshAgenda);
-  $('#dungeon-completion').addEventListener('change',event=>{dungeonView.completion=event.target.value;dungeonView.notice='';renderDungeons();});
-  $('#dungeon-range').addEventListener('change',event=>{dungeonView.range=event.target.value;dungeonView.notice='';renderDungeons();});
-  $('#dungeon-reset').addEventListener('click',showAllDungeons);
-  $('#news-search').addEventListener('input',()=>{if(state.data)renderNews();});
-  for(const id of ['news-levels','news-professions'])$('#'+id).addEventListener('change',()=>{if(state.data)renderNews();});
-  $('#craftable-search').addEventListener('input',()=>{if(state.data)renderCraftables(guildDisplayData());});
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.data){refreshAgenda();}});
-  window.addEventListener("hashchange",route);
-  window.addEventListener("popstate",route);
-  for(const link of document.querySelectorAll('[data-route],.brand a'))link.addEventListener("click",event=>{
-    event.preventDefault();if(matchMedia('(max-width:700px)').matches)setSidebar(false);navigate(link.dataset.route||"home");
+if (typeof document !== "undefined") {
+  $(".skip-link").addEventListener("click", (event) => {
+    event.preventDefault();
+    inputModality = "keyboard";
+    $("#content").tabIndex = -1;
+    $("#content").focus({ preventScroll: true });
+    $("#content").scrollIntoView({ block: "start" });
   });
-  $("#edit-selection").addEventListener("click",()=>{if(state.data)openEditor();});
-  $("#cancel-selection").addEventListener("click",()=>{state.editorOpen=false;renderPersonal();$("#edit-selection").focus();});
-  $("#main-choice").addEventListener("change",()=>{state.draftMainTouched=true;});
-  $("#selection-form").addEventListener("submit",async event=>{
-    event.preventDefault();const ids=[...document.querySelectorAll('#selection-options input:checked')].map(input=>input.value);
-    const next={ids:[...new Set([...state.selection.ids,...ids])],mainId:$("#main-choice").value||null,dismissed:true};const button=event.submitter;button.disabled=true;
-    try{if(!await persistPersonal(next))return;state.editorOpen=false;renderPersonal();renderHome();renderDungeons();renderGuild();renderProfessions();renderCalendar();$("#edit-selection").focus();}finally{button.disabled=false;}
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      inputModality = "pointer";
+      $("#content").removeAttribute("tabindex");
+      if (document.activeElement === $("#content")) $("#content").blur();
+      if (event.pointerType === "touch") lastTouchAt = Date.now();
+      if (!event.target.closest(".character-peek")) dismissPeeks();
+      if (
+        matchMedia("(max-width:700px)").matches &&
+        !$("#main-navigation").hidden &&
+        !event.target.closest("#main-navigation,#sidebar-toggle")
+      )
+        setSidebar(false);
+    },
+    { capture: true },
+  );
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (["Tab", "Enter", " ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key))
+        inputModality = "keyboard";
+      if (event.key === "Escape") {
+        dismissPeeks();
+        if (matchMedia("(max-width:700px)").matches && !$("#main-navigation").hidden)
+          setSidebar(false, { restoreFocus: true });
+      }
+    },
+    { capture: true },
+  );
+  function headerGeometry() {
+    document.documentElement.style.setProperty(
+      "--header-height",
+      $(".site-header").getBoundingClientRect().height + "px",
+    );
+    document.documentElement.style.setProperty(
+      "--usable-height",
+      (window.visualViewport?.height || innerHeight) + "px",
+    );
+  }
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(headerGeometry).observe($(".site-header"));
+  window.addEventListener("resize", headerGeometry);
+  window.visualViewport?.addEventListener("resize", headerGeometry);
+  headerGeometry();
+  matchMedia("(max-width:700px)").addEventListener("change", (event) => setSidebar(!event.matches));
+  $("#bnet-entry").addEventListener("click", (event) => {
+    event.preventDefault();
+    if (ACCOUNT_MODE && shared.me) {
+      $("#account-dropdown").hidden = !$("#account-dropdown").hidden;
+      renderHeader();
+    } else beginLogin();
   });
-  $("#dismiss-onboarding").addEventListener("click",async()=>{if(!state.selection)return;if(!await persistPersonal({...state.selection,dismissed:true}))return;renderHome();renderPersonal();});
-  $("#onboarding a").addEventListener("click",event=>{event.preventDefault();if(state.data)openEditor();});
-  setInterval(()=>{if(state.data)renderHome();},60000);
+  $("#header-logout").addEventListener("click", () => logoutAccount(false, "#header-account-message"));
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest(".account-menu")) {
+      $("#account-dropdown").hidden = true;
+      renderHeader();
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !$("#account-dropdown").hidden) {
+      $("#account-dropdown").hidden = true;
+      renderHeader();
+      $("#bnet-entry").focus();
+    }
+  });
+  let sidebarOpen = !matchMedia("(max-width:700px)").matches;
+  try {
+    const saved = localStorage.getItem("magaz.sidebar");
+    if (saved !== null) sidebarOpen = saved === "open";
+  } catch (_) {}
+  setSidebar(sidebarOpen);
+  $("#sidebar-toggle").addEventListener("click", () => {
+    sidebarOpen = $("#main-navigation").hidden;
+    setSidebar(sidebarOpen, {
+      focusMenu: inputModality === "keyboard",
+      restoreFocus: !sidebarOpen && inputModality === "keyboard",
+    });
+    try {
+      localStorage.setItem("magaz.sidebar", sidebarOpen ? "open" : "closed");
+    } catch (_) {}
+  });
+  $("#refresh-agenda").addEventListener("click", refreshAgenda);
+  $("#dungeon-completion").addEventListener("change", (event) => {
+    dungeonView.completion = event.target.value;
+    dungeonView.notice = "";
+    renderDungeons();
+  });
+  $("#dungeon-range").addEventListener("change", (event) => {
+    dungeonView.range = event.target.value;
+    dungeonView.notice = "";
+    renderDungeons();
+  });
+  $("#dungeon-reset").addEventListener("click", showAllDungeons);
+  $("#news-search").addEventListener("input", () => {
+    if (state.data) renderNews();
+  });
+  for (const id of ["news-levels", "news-professions"])
+    $("#" + id).addEventListener("change", () => {
+      if (state.data) renderNews();
+    });
+  $("#craftable-search").addEventListener("input", () => {
+    if (state.data) renderCraftables(guildDisplayData());
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && state.data) {
+      refreshAgenda();
+    }
+  });
+  window.addEventListener("hashchange", route);
+  window.addEventListener("popstate", route);
+  for (const link of document.querySelectorAll("[data-route],.brand a"))
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      if (matchMedia("(max-width:700px)").matches) setSidebar(false);
+      navigate(link.dataset.route || "home");
+    });
+  $("#edit-selection").addEventListener("click", () => {
+    if (state.data) openEditor();
+  });
+  $("#cancel-selection").addEventListener("click", () => {
+    state.editorOpen = false;
+    renderPersonal();
+    $("#edit-selection").focus();
+  });
+  $("#main-choice").addEventListener("change", () => {
+    state.draftMainTouched = true;
+  });
+  $("#selection-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const ids = [...document.querySelectorAll("#selection-options input:checked")].map((input) => input.value);
+    const next = {
+      ids: [...new Set([...state.selection.ids, ...ids])],
+      mainId: $("#main-choice").value || null,
+      dismissed: true,
+    };
+    const button = event.submitter;
+    button.disabled = true;
+    try {
+      if (!(await persistPersonal(next))) return;
+      state.editorOpen = false;
+      renderPersonal();
+      renderHome();
+      renderDungeons();
+      renderGuild();
+      renderProfessions();
+      renderCalendar();
+      $("#edit-selection").focus();
+    } finally {
+      button.disabled = false;
+    }
+  });
+  $("#dismiss-onboarding").addEventListener("click", async () => {
+    if (!state.selection) return;
+    if (!(await persistPersonal({ ...state.selection, dismissed: true }))) return;
+    renderHome();
+    renderPersonal();
+  });
+  $("#onboarding a").addEventListener("click", (event) => {
+    event.preventDefault();
+    if (state.data) openEditor();
+  });
+  setInterval(() => {
+    if (state.data) renderHome();
+  }, 60000);
   start();
 }
-if(typeof document!=="undefined"){
- const button=document.querySelector('#theme-toggle'),media=matchMedia('(prefers-color-scheme: dark)');let override=null;
- try{const saved=localStorage.getItem('magaz.theme');if(['light','dark'].includes(saved))override=saved;}catch(_){}
- function theme(){const dark=(override||(media.matches?'dark':'light'))==='dark';document.documentElement.dataset.theme=dark?'dark':'light';button.textContent=dark?'☀':'☾';button.setAttribute('aria-label',dark?'Attiva tema chiaro':'Attiva tema scuro');button.setAttribute('aria-pressed',String(dark));document.querySelector('meta[name=theme-color]').content=dark?'#090b09':'#f6f1e5';}
- button.addEventListener('click',()=>{override=document.documentElement.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('magaz.theme',override)}catch(_){}theme()});media.addEventListener('change',theme);theme();
+if (typeof document !== "undefined") {
+  const button = document.querySelector("#theme-toggle"),
+    media = matchMedia("(prefers-color-scheme: dark)");
+  let override = null;
+  try {
+    const saved = localStorage.getItem("magaz.theme");
+    if (["light", "dark"].includes(saved)) override = saved;
+  } catch (_) {}
+  function theme() {
+    const dark = (override || (media.matches ? "dark" : "light")) === "dark";
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    button.textContent = dark ? "☀" : "☾";
+    button.setAttribute("aria-label", dark ? "Attiva tema chiaro" : "Attiva tema scuro");
+    button.setAttribute("aria-pressed", String(dark));
+    document.querySelector("meta[name=theme-color]").content = dark ? "#090b09" : "#f6f1e5";
+  }
+  button.addEventListener("click", () => {
+    override = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    try {
+      localStorage.setItem("magaz.theme", override);
+    } catch (_) {}
+    theme();
+  });
+  media.addEventListener("change", theme);
+  theme();
 }
-if(typeof module!=="undefined")module.exports={romeDay,todayChanges,readSelection,saveSelection,personalMembers,personalMain,professionGroups,filterCraftables,playerGroups,gainEvents,recommendedDungeons,displayedData,formatCopper,requestWithinDeadline,retainedAuctionQuotes,copperParts,filterGuildEvents,latestProfessionObservation,professionObservationStatus,reliableXP,verifiedRange,completionState,fullCompletion,filterDungeons,completionPeople,nextRomeMidnight,visibleCalendarSlots};
+if (typeof module !== "undefined")
+  module.exports = {
+    romeDay,
+    todayChanges,
+    readSelection,
+    saveSelection,
+    personalMembers,
+    personalMain,
+    professionGroups,
+    filterCraftables,
+    playerGroups,
+    gainEvents,
+    recommendedDungeons,
+    displayedData,
+    formatCopper,
+    requestWithinDeadline,
+    retainedAuctionQuotes,
+    copperParts,
+    filterGuildEvents,
+    latestProfessionObservation,
+    professionObservationStatus,
+    reliableXP,
+    verifiedRange,
+    completionState,
+    fullCompletion,
+    filterDungeons,
+    completionPeople,
+    nextRomeMidnight,
+    visibleCalendarSlots,
+  };
 
-if(typeof document!=='undefined'){
- $('#auction-refresh').addEventListener('click',refreshAuction);
- $('#auction-search-form').addEventListener('submit',submitAuctionSearch);
- setInterval(()=>{if(state.route==='auction'&&shared.me)refreshAuction()},15*60*1000);
+if (typeof document !== "undefined") {
+  $("#auction-refresh").addEventListener("click", refreshAuction);
+  $("#auction-search-form").addEventListener("submit", submitAuctionSearch);
+  setInterval(
+    () => {
+      if (state.route === "auction" && shared.me) refreshAuction();
+    },
+    15 * 60 * 1000,
+  );
 }
