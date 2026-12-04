@@ -41,7 +41,8 @@ Booking, metadata caching and session-expiry improvements are live. See the [4 D
   Explicit manual exclusion wins over subsequent scans until automatic detection is explicitly restored.
   Observation time is never presented as the date of a historical run.
 - **Equipment icons:** shared item-ID media cache populated by the collector, verified Forever media URLs, compact fallback on failure.
-  No item metadata requests occur when opening character details.
+  Opening character details makes no item metadata requests. Craftable item details, including available combat stats, are
+  collected in the background and published in the static snapshot; tooltips make no requests.
 - **Auction:** pinned Forever AH key 18 / Blizzard house 110, EU PvP Alliance. Integer copper per unit;
   display uses gold/silver/copper. Shared 15-minute checks preserve source timestamps and last valid quotes.
 
@@ -114,3 +115,11 @@ The cache policy, request audit, reproducible pre-release measurements and rollb
 [Booking and metadata optimization](docs/booking-metadata-optimization.md). Production Telegram remains active on the existing private guild channel; this draft does not change delivery configuration.
 
 The [production release record](docs/pr16-production-release.md) separates the first real scheduled run from manual publication checks. Scheduler activation is confirmed; regular hourly execution is still being observed.
+
+
+## Contributor integration draft
+
+Tooltips/profession filtering and JavaScript formatting on this integration branch await independent review; production remains the 4 December PR16 release.
+See [contribution provenance, cache compatibility, measurements and rollback](docs/blacklotunz-integration.md).
+Development formatting uses the committed lockfile: `npm ci`, `npm run lint`, and `npm run format`.
+The formatter is development-only; its independent JavaScript quality workflow does not gate the hourly collector.

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {handle} from '../backend/worker.mjs';
+const {handle}=await import(process.env.GUILDBASE_WORKER_MODULE||'../backend/worker.mjs');
 import {localDB} from '../backend/local-db.mjs';
 import Auction from '../backend/auction.mjs';
 import {MARKET} from '../backend/auction-config.mjs';

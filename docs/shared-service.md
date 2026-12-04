@@ -46,9 +46,10 @@ preserve valid observations with their original timestamps. Equipment media is a
 optional icon failures do not make a valid roster unusable. Rendering uses published JSON and verified CDN images.
 The profile `/professions` response includes learned recipes in each tier's `known_recipes`; the public snapshot
 groups them by profession and recipe ID in `craftables`, listing every guild character known to craft each recipe.
-When the static Forever recipe/item endpoints provide the data, entries also include `crafted_item` (name and
-WoW quality) and `reagents` (item names and quantities). These optional lookups are cached and request-bounded;
-unavailable details are omitted rather than blocking the roster collection.
+When the static Forever recipe/item endpoints provide the data, entries also include `crafted_item` (name, WoW
+quality, and available combat stats) and `reagents` (item names and quantities). These optional lookups are cached
+and request-bounded; unavailable details are omitted rather than blocking roster collection. Combat stats are
+collected alongside recipe details and included in the published snapshot, so opening a tooltip makes no API request.
 
 ## Retention and deployment
 

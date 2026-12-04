@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {handle} from '../backend/worker.mjs';
+const {handle}=await import(process.env.GUILDBASE_WORKER_MODULE||'../backend/worker.mjs');
 const {publicJSON}=createRequire(import.meta.url)('../web/app.js');
 
 test('public fetches coalesce, revalidate after completion, and recover after failure',async()=>{

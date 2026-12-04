@@ -320,6 +320,9 @@ def collect_craftables(
                             crafted_item["name"] = item_name.strip()
                         if quality in ITEM_QUALITY_NAMES:
                             crafted_item["quality"] = quality
+                        for field in ("item_level", "required_level", "armor", "inventory_type", "stats", "combat_stats_status", "combat_stats_observed_at", "combat_stats_checked_at"):
+                            if field in item:
+                                crafted_item[field] = copy.deepcopy(item[field])
                         craftable["crafted_item"] = crafted_item
                     reagents = []
                     for reagent in details.get("reagents") or []:
@@ -384,6 +387,89 @@ def recipe_item_ids(payload: dict[str, Any]) -> dict[str, Any]:
                 entry["name"] = reagent["name"].strip()
             result["reagents"].append(entry)
     return result
+
+
+def item_combat_stats(payload: dict[str, Any]) -> dict[str, Any]:
+    preview = payload.get("preview_item")
+    sources = [preview, payload] if isinstance(preview, dict) else [payload]
+    result = {}
+
+    def positive_integer(field: str, aliases: tuple[str, ...] = ()) -> int | None:
+        for source in sources:
+            for key in (field, *aliases):
+                value = source.get(key)
+                if isinstance(value, dict):
+                    value = value.get("value")
+                if type(value) is int and value >= 0:
+                    return value
+        return None
+
+    for field, aliases in (
+        ("item_level", ("level",)),
+        ("required_level", ()),
+        ("armor", ()),
+    ):
+        value = positive_integer(field, aliases)
+        if value is not None:
+            result[field] = value
+
+    if "required_level" not in result:
+        for source in sources:
+            requirements = source.get("requirements")
+            value = requirements.get("level") if isinstance(requirements, dict) else None
+            value = value.get("value") if isinstance(value, dict) else value
+            if type(value) is int and value >= 0:
+                result["required_level"] = value
+                break
+    for source in sources:
+        inventory_type = source.get("inventory_type")
+        if isinstance(inventory_type, dict):
+            inventory_type = inventory_type.get("name") or inventory_type.get("type")
+        if isinstance(inventory_type, str) and inventory_type.strip():
+            result["inventory_type"] = inventory_type.strip()
+            break
+
+    for source in sources:
+        raw_stats = source.get("stats")
+        if not isinstance(raw_stats, list):
+            continue
+        stats = []
+        for stat in raw_stats:
+            if not isinstance(stat, dict):
+                continue
+            stat_type = stat.get("type")
+            if isinstance(stat_type, dict):
+                label = stat_type.get("name") or stat_type.get("type") or stat_type.get("key")
+            else:
+                label = stat.get("name") or stat_type or stat.get("key")
+            value = stat.get("value", stat.get("amount"))
+            if (isinstance(label, str) and label.strip() and type(value) in (int, float)
+                    and math.isfinite(value)):
+                entry = {"name": label.strip(), "value": value}
+                identifier = stat_type.get("id") if isinstance(stat_type, dict) else stat.get("id")
+                type_key = stat_type.get("type") if isinstance(stat_type, dict) else stat_type
+                if type(identifier) is int and identifier >= 0:
+                    entry["id"] = identifier
+                if isinstance(type_key, str) and type_key.strip():
+                    entry["type"] = type_key.strip()
+                stats.append(entry)
+        result["stats"] = stats
+        break
+    return result
+
+
+def combat_metadata(payload):
+    fields = item_combat_stats(payload)
+    preview = payload.get("preview_item")
+    sources = [preview, payload] if isinstance(preview, dict) else [payload]
+    non_equipment = any(isinstance(v.get("inventory_type"), dict) and v["inventory_type"].get("type") in ("NON_EQUIP", "INVTYPE_NON_EQUIP") for v in sources)
+    item_class = payload.get("item_class")
+    if isinstance(item_class, dict) and type(item_class.get("id")) is int and item_class["id"] >= 0:
+        non_equipment = non_equipment or item_class["id"] not in (2, 4)
+    # Absence is established by definition/category evidence, never by an empty response.
+    malformed_stats = any(isinstance(v.get("stats"), list) and len(item_combat_stats({"stats": v["stats"]}).get("stats", [])) != len(v["stats"]) for v in sources)
+    status = "unavailable" if malformed_stats else "none" if non_equipment and not fields.get("stats") and not fields.get("armor") else "available" if fields else "unavailable"
+    return fields, status
 
 
 def metadata_policy(config=None):
@@ -479,17 +565,15 @@ def refresh_craftable_details(state, client, now, max_requests, requests, config
             else:
                 recipe_cache[str(recipe_id)] = metadata_failed(old, now)
                 requests[-1].update(outcome="optional_unavailable", error="Incomplete recipe definition")
-        item_ids = sorted({
-            item_id
-            for recipe_id in recipe_ids
-            for recipe in [recipe_cache.get(str(recipe_id), {})]
-            for item_id in ([recipe.get("crafted_item_id")] + [
-                reagent.get("item_id") for reagent in recipe.get("reagents") or []
-            ])
-            if type(item_id) is int and item_id > 0
-        })
+        crafted_item_ids = {recipe_cache.get(str(recipe_id), {}).get("crafted_item_id") for recipe_id in recipe_ids}
+        crafted_item_ids = {i for i in crafted_item_ids if type(i) is int and i > 0}
+        reagent_ids = {reagent.get("item_id") for recipe_id in recipe_ids for reagent in recipe_cache.get(str(recipe_id), {}).get("reagents", [])}
+        reagent_ids = {i for i in reagent_ids if type(i) is int and i > 0}
+        item_ids = sorted(crafted_item_ids) + sorted(reagent_ids - crafted_item_ids)
         for item_id in item_ids:
-            if not stale(item_cache, item_id):
+            old = item_cache.get(str(item_id), {})
+            enrich = item_id in crafted_item_ids and not old.get("combat_stats_checked") and not old.get("failed")
+            if not enrich and not stale(item_cache, item_id):
                 continue
             path = f"/data/wow/item/{item_id}"
             attempted_request, data = get_optional(path, "craftable_item", item_id)
@@ -498,9 +582,14 @@ def refresh_craftable_details(state, client, now, max_requests, requests, config
             old = item_cache.get(str(item_id), {})
             if data is None:
                 item_cache[str(item_id)] = metadata_failed(old, now)
+                if item_id in crafted_item_ids:
+                    item_cache[str(item_id)].update(combat_stats_checked=bool(old.get("combat_stats_checked")), combat_stats_status="unavailable", combat_stats_checked_at=iso(now))
                 if rate_limited or attempted >= max_requests or time.monotonic() - started > 90:
                     break
                 continue
+            combat, combat_status = combat_metadata(data) if item_id in crafted_item_ids else ({}, None)
+            if combat_status == "available" and any(field in old and field not in combat for field in ("item_level", "required_level", "armor", "inventory_type", "stats")):
+                combat_status = "unavailable"
             quality = item_quality(data.get("quality"))
             name = data.get("name")
             if isinstance(name, str) and name.strip():
@@ -513,6 +602,16 @@ def refresh_craftable_details(state, client, now, max_requests, requests, config
             else:
                 item_cache[str(item_id)] = metadata_failed(old, now)
                 requests[-1].update(outcome="optional_unavailable", error="Incomplete item definition")
+            if combat_status is not None:
+                current = item_cache[str(item_id)]
+                current.update(combat)
+                current.update(combat_stats_checked=True, combat_stats_status=combat_status, combat_stats_checked_at=iso(now))
+                if combat_status != "unavailable":
+                    current["combat_stats_observed_at"] = iso(now)
+                else:
+                    current.update(metadata_failed(old, now))
+                    current.update(combat_stats_checked=True, combat_stats_status="unavailable", combat_stats_checked_at=iso(now))
+                    requests[-1].update(outcome="optional_unavailable", error="Incomplete item combat definition")
     finally:
         if previous_timeout is not None:
             client.timeout = previous_timeout
@@ -730,7 +829,7 @@ def prune_state(state: dict[str, Any], now: datetime, retention_days: int, metad
     # longer-lived caches. A failed retry never extends a valid definition's TTL.
     static_fields = {
         "item_media": {"url", "observed_at", "checked_at", "failed"},
-        "craftable_item_details": {"name", "quality", "observed_at", "checked_at", "failed"},
+        "craftable_item_details": {"name", "quality", "observed_at", "checked_at", "failed", "item_level", "required_level", "armor", "inventory_type", "stats", "combat_stats_checked", "combat_stats_status", "combat_stats_checked_at", "combat_stats_observed_at"},
         "craftable_recipe_details": {"crafted_item_id", "crafted_item_name", "crafted_item_quality", "reagents", "observed_at", "checked_at", "failed"},
     }
     for cache_name, allowed in static_fields.items():
@@ -742,6 +841,19 @@ def prune_state(state: dict[str, Any], now: datetime, retention_days: int, metad
             if not stamp or stamp < static_cutoff:
                 continue
             entry = {field: value[field] for field in allowed if field in value}
+            if cache_name == "craftable_item_details":
+                validated = item_combat_stats(entry)
+                for field in ("item_level", "required_level", "armor", "inventory_type", "stats"):
+                    entry.pop(field, None)
+                entry.update(validated)
+                if entry.get("combat_stats_status") not in ("available", "none", "unavailable"):
+                    entry.pop("combat_stats_status", None)
+                    entry.pop("combat_stats_checked", None)
+                if type(entry.get("combat_stats_checked")) is not bool:
+                    entry.pop("combat_stats_checked", None)
+                for field in ("combat_stats_checked_at", "combat_stats_observed_at"):
+                    if not parse_time(entry.get(field)):
+                        entry.pop(field, None)
             if "reagents" in entry:
                 entry["reagents"] = [{field: reagent[field] for field in ("item_id", "name", "quantity") if field in reagent}
                                       for reagent in entry["reagents"] if isinstance(reagent, dict)]
