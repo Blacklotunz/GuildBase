@@ -125,18 +125,33 @@ test('expired ownership is honest while account login and preferences remain per
 test('default production configuration has no organizers, no bootstrap and no legacy-key/invite login',async()=>{
  const s=setup();try{delete s.env.ORGANIZERS_ENABLED;const u=await s.login();assert.equal(u.me.organizer,false);assert.equal(u.me.bootstrap_available,false);assert.equal((await s.post('/account/bootstrap-organizer',u,{key:s.env.ORGANIZER_KEY})).status,403);assert.equal((await s.call('/admin/participants',{headers:{Authorization:'Bearer '+s.env.ORGANIZER_KEY}})).status,401);}finally{s.close()}
 });
-test('six proposals per account per Rome calendar week; cancellation does not refund usage',async()=>{
- const s=setup();try{const a=await s.login(),b=await s.login('456'),slots=agendaSlots(NOW).filter(s=>s.starts_at>NOW.toISOString());for(let i=0;i<6;i++)assert.equal((await s.post('/propose',a,{request_id:crypto.randomUUID(),slot:slots[i].slot,dungeon_id:'a'})).status,200);
+test('more than six proposals preserve audit, idempotency, slot uniqueness and concurrent creation',async()=>{
+ const s=setup();try{const a=await s.login(),slots=agendaSlots(NOW).filter(s=>s.starts_at>NOW.toISOString());
+ for(let i=0;i<7;i++)assert.equal((await s.post('/propose',a,{request_id:crypto.randomUUID(),slot:slots[i].slot,dungeon_id:'a'})).status,200);
+ const body={request_id:crypto.randomUUID(),slot:slots[7].slot,dungeon_id:'a'};
+ const results=await Promise.all([s.post('/propose',a,body),s.post('/propose',a,{...body,request_id:crypto.randomUUID(),slot:slots[8].slot})]);assert.deepEqual(results.map(r=>r.status),[200,200]);
+ assert.equal((await s.post('/propose',a,body)).status,200);
+ assert.equal((await s.post('/propose',a,{...body,request_id:crypto.randomUUID()})).status,409);
+ assert.equal((await s.env.DB.prepare("SELECT COUNT(*) AS n FROM audit WHERE action='/propose'").first()).n,9);
  assert.equal((await s.post('/cancel',a,{request_id:crypto.randomUUID(),slot:slots[0].slot,revision:1})).status,200);
- assert.equal((await s.post('/propose',a,{request_id:crypto.randomUUID(),slot:slots[6].slot,dungeon_id:'a'})).status,429);
- assert.equal((await s.post('/propose',b,{request_id:crypto.randomUUID(),slot:slots[6].slot,dungeon_id:'a'})).status,200);
- const me=await(await s.call('/account/me',{cookie:a.cookie})).json();assert.equal(me.proposal_quota.used,6);assert.equal(me.proposal_quota.remaining,0);
- const later=new Date('2026-12-06T23:00:00Z');s.options.subject='123';await Accounts.discover(s.env,{id:a.me.account_id,participant_id:a.me.id},'fixture-blizzard-token',later);assert.equal((await s.post('/propose',a,{request_id:crypto.randomUUID(),slot:agendaSlots(later)[0].slot,dungeon_id:'a'},{now:later})).status,200);
+ assert.equal((await s.post('/propose',a,{...body,request_id:crypto.randomUUID(),slot:slots[9].slot})).status,200);
+ const me=await(await s.call('/account/me',{cookie:a.cookie})).json();assert.ok(!('proposal_quota' in me));
+ const agenda=await(await s.call('/agenda')).json();assert.ok(!('proposal_policy' in agenda));
  }finally{s.close()}
 });
-test('simultaneous proposals cannot exceed the last allowance; retries consume it once',async()=>{
- const s=setup();try{const a=await s.login(),slots=agendaSlots(NOW).filter(s=>s.starts_at>NOW.toISOString());for(let i=0;i<5;i++)await s.env.DB.prepare("INSERT INTO audit VALUES (?,?,?,?,?)").bind(crypto.randomUUID(),a.me.id,'/propose','fixture-prior',NOW.toISOString()).run();const body={request_id:crypto.randomUUID(),slot:slots[0].slot,dungeon_id:'a'};
- const results=await Promise.all([s.post('/propose',a,body),s.post('/propose',a,{...body,request_id:crypto.randomUUID(),slot:slots[1].slot})]);assert.deepEqual(results.map(r=>r.status).sort(),[200,429]);
- assert.equal((await s.post('/propose',a,body)).status,200);assert.equal((await s.env.DB.prepare("SELECT COUNT(*) AS n FROM audit WHERE action='/propose'").first()).n,6);
+
+test('expired sessions cannot write bookings or preferences; uncertain commands replay once after fresh login',async()=>{
+ const s=setup();try{const a=await s.login(),slot=agendaSlots(NOW).find(x=>x.starts_at>NOW.toISOString()).slot;
+ const command={request_id:crypto.randomUUID(),slot,dungeon_id:'a',character_id:'101',role:'tank'};
+ // Simulate an accepted transaction whose response never reached the browser.
+ assert.equal((await s.post('/propose',a,command)).status,200);
+ await s.env.DB.prepare('UPDATE account_sessions SET expires_at=? WHERE account_id=?').bind(new Date(NOW.getTime()-1).toISOString(),a.me.account_id).run();
+ assert.equal((await s.post('/account/preferences',a,{ids:['101'],mainId:'101',dismissed:true,version:0})).status,401);
+ assert.equal((await s.post('/reserve',a,{request_id:crypto.randomUUID(),slot,character_id:'101',role:'healer',revision:1})).status,401);
+ assert.equal((await s.env.DB.prepare('SELECT seat FROM reservations WHERE slot=?').bind(slot).first()).seat,0);
+ const fresh=await s.login();assert.equal(fresh.me.account_id,a.me.account_id);assert.deepEqual(fresh.me.preferences,a.me.preferences);
+ assert.equal((await s.post('/propose',fresh,command)).status,200);
+ assert.equal((await s.env.DB.prepare("SELECT COUNT(*) AS n FROM audit WHERE action='/propose'").first()).n,1);
+ assert.equal((await s.env.DB.prepare('SELECT COUNT(*) AS n FROM reservations WHERE slot=?').bind(slot).first()).n,1);
  }finally{s.close()}
 });

@@ -89,7 +89,7 @@ async function icon(env,id,now,budget){
   const data={type,body:btoa(String.fromCharCode(...bytes))};await put(env,cacheKey,data,now);row={data};
  }
  if(row.data.unavailable)return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
- return new Response(Uint8Array.from(atob(row.data.body),c=>c.charCodeAt(0)),{headers:{'Content-Type':row.data.type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+ return new Response(Uint8Array.from(atob(row.data.body),c=>c.charCodeAt(0)),{headers:{'Content-Type':row.data.type,'Cache-Control':'private, max-age=86400','X-Content-Type-Options':'nosniff'}});
 }
 async function route(request,env,now=new Date()){
  const url=new URL(request.url);if(!url.pathname.startsWith('/auction/'))return null;

@@ -1,4 +1,4 @@
-> Historical release audit. Current production behavior and setup: [MAGAZ v1 release](v1-release.md) and [README](../README.md). Weekly quotas and verified final-boss inference supersede the former rolling/manual-only rules.
+> Historical release audit. Current production behavior and setup: [MAGAZ v1 release](v1-release.md) and [README](../README.md). Verified final-boss inference supersedes the former manual-only rule. The booking/metadata draft removes the historical proposal cap.
 
 # MAGAZ polish release
 

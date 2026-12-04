@@ -1,7 +1,6 @@
 import {agendaSlots,bookingCutoff} from './calendar.mjs';
 import {organizerPage} from './organizer.mjs';
 import Accounts from './account.mjs';
-import ProposalLimits from './proposals.mjs';
 import Auction from './auction.mjs';
 import Telegram from './telegram.mjs';
 const DAY=86400000;
@@ -20,12 +19,12 @@ export async function cleanup(env,now=new Date()) {
 }
 // Isolated acceptance can serve a real collector snapshot from its own assets.
 // This flag is ignored outside the explicit test environment.
-async function gameResponse(env,name,url,ttl=60){
+async function gameResponse(env,name,url,ttl=60,headers={}){
   if(env.GUILDBASE_ENV==='test'&&env.ISOLATED_GAME_DATA==='true'){
     if(!env.ASSETS)return new Response('Isolated game data unavailable',{status:503});
-    return env.ASSETS.fetch(new Request('https://isolated-data.invalid/data/'+name));
+    return env.ASSETS.fetch(new Request('https://isolated-data.invalid/data/'+name,{headers}));
   }
-  return (env.TEST_GAME_FETCH||fetch)(url,{cf:{cacheTtl:ttl}});
+  return (env.TEST_GAME_FETCH||fetch)(url,{headers,cf:{cacheTtl:ttl}});
 }
 async function roster(env) {
   if(env.TEST_ROSTER)return env.TEST_ROSTER;
@@ -49,7 +48,7 @@ async function snapshot(env,now) {
   const overrides=(await env.DB.prepare('SELECT character_id,dungeon_id,updated_at FROM completion_overrides').all()).results;
   // Only public roster IDs to suppress in presentation; no account IDs or associations leave D1.
   const hidden=(await env.DB.prepare('SELECT c.character_id FROM participant_characters c JOIN accounts a ON a.participant_id=c.participant_id JOIN account_preferences p ON p.account_id=a.id WHERE a.disabled_at IS NULL AND p.main_id IS NOT NULL AND p.main_id<>c.character_id AND EXISTS (SELECT 1 FROM participant_characters selected WHERE selected.participant_id=a.participant_id AND selected.character_id=p.main_id)').all()).results.map(r=>r.character_id);
-  return {hidden_character_ids:hidden,server_time:now.toISOString(),timezone:'Europe/Rome',retention_days:30,slots:agendaSlots(now),groups:groups.map(g=>({...g,participants:reservations.filter(r=>r.slot===g.slot)})),manual_completions:completions,completion_overrides:overrides,proposal_policy:ProposalLimits.policy(env)};
+  return {hidden_character_ids:hidden,server_time:now.toISOString(),timezone:'Europe/Rome',retention_days:30,slots:agendaSlots(now),groups:groups.map(g=>({...g,participants:reservations.filter(r=>r.slot===g.slot)})),manual_completions:completions,completion_overrides:overrides};
 }
 async function authorize(request,env,admin=false,now=new Date()) {
   const account=await Accounts.session(request,env,now);
@@ -81,7 +80,6 @@ async function applyCommand(env,actor,body,path,now,makeStatements) {
   add(`INSERT INTO commands(participant_id,request_id,body_hash,created_at) SELECT ?,?,?,? WHERE ${once}`,[actor.id,body.request_id,digest,now.toISOString(),actor.id,body.request_id]);
   add('DELETE FROM _checks');
   try{await env.DB.batch(statements);}catch(_){
-    if(path==='/propose'){const usage=await ProposalLimits.usage(env,actor.id,now);if(!usage.remaining)fail(429,`Limite raggiunto: ${usage.limit} proposte questa settimana. Il conteggio riparte lunedì alle 00:00 Europe/Rome. Le proposte annullate contano comunque.`);}
     fail(409,'Il gruppo è cambiato, il posto non è più libero o il personaggio non è associato al tuo account. Aggiorna e riprova.');
   }
 }
@@ -106,17 +104,24 @@ export async function handle(request,env,now=new Date()) {
       const path=appPath.slice(4)||'/';
       // The account app must use its serving Worker, including isolated test
       // deployments. Never inherit the production URL from shared static assets.
-      if(path==='/service.json')return json({api_url:new URL(request.url).origin,auth_mode:'battlenet'});
+      if(path==='/service.json'){
+        const config={api_url:new URL(request.url).origin,auth_mode:'battlenet'},etag='"'+await hash(JSON.stringify(config))+'"';
+        const headers={'Cache-Control':'public, no-cache',ETag:etag};
+        return request.headers.get('If-None-Match')===etag?new Response(null,{status:304,headers}):json(config,200,headers);
+      }
+      const conditional=new Headers();for(const name of ['If-None-Match','If-Modified-Since'])if(request.headers.has(name))conditional.set(name,request.headers.get(name));
       if(['/data/site.json','/data/players.json','/data/dungeons.json'].includes(path)){
         const source=new URL('https://mbarisione.github.io/GuildBase'+path);
-        const response=await gameResponse(env,path.split('/').pop(),source.href);
-        if(!response.ok)return new Response('Published game data unavailable',{status:503,headers:{'Cache-Control':'no-store'}});
-        return new Response(response.body,{headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'}});
+        const response=await gameResponse(env,path.split('/').pop(),source.href,60,conditional);
+        if(!response.ok&&response.status!==304)return new Response('Published game data unavailable',{status:503,headers:{'Cache-Control':'no-store'}});
+        const headers=new Headers({'Content-Type':'application/json; charset=utf-8','Cache-Control':'public, no-cache','X-Content-Type-Options':'nosniff'});
+        for(const name of ['ETag','Last-Modified'])if(response.headers.has(name))headers.set(name,response.headers.get(name));
+        return new Response(response.body,{status:response.status,headers});
       }
       if(!['/','/index.html','/app.js','/styles.css','/favicon.svg','/service.json','/logo-light.svg','/logo-dark.svg','/icon-180.png','/icon-192.png','/icon-512.png','/manifest.webmanifest'].includes(path)&&!/^\/assets\/game\/(?:class-\d+|profession-\d+|race-\d+-(?:male|female))\.jpg$/.test(path))return new Response('Not found',{status:404});
       if(!env.ASSETS)return new Response('Account app not configured',{status:503});
       const url=new URL(request.url);url.pathname=path==='/'?'/index.html':path;
-      const asset=await env.ASSETS.fetch(new Request(url,{method:'GET'}));const headers=new Headers(asset.headers);headers.set('Referrer-Policy','no-referrer');headers.set('X-Frame-Options','DENY');headers.set('X-Content-Type-Options','nosniff');if(path==='/'||path==='/index.html')headers.set('Cache-Control','no-store');
+      const asset=await env.ASSETS.fetch(new Request(url,{method:'GET',headers:conditional}));const headers=new Headers(asset.headers);headers.set('Referrer-Policy','no-referrer');headers.set('X-Frame-Options','DENY');headers.set('X-Content-Type-Options','nosniff');headers.set('Cache-Control',path==='/'||path==='/index.html'?'no-store':'public, no-cache');
       return new Response(asset.body,{status:asset.status,headers});
     }
     if(!env.DB)fail(503,'Servizio condiviso non configurato.');await cleanup(env,now);
@@ -180,7 +185,6 @@ export async function handle(request,env,now=new Date()) {
       const {guard,mutate}=statements;
       if(path==='/propose'){
         const slot=agendaSlots(now).find(s=>s.slot===body.slot);if(!slot||slot.starts_at<=now.toISOString())fail(400,'Scegli una partenza futura tra i 14 orari disponibili.');
-        const quota=ProposalLimits.condition(env,actor.id,now);guard(quota.sql,quota.values);
         guard('NOT EXISTS (SELECT 1 FROM groups WHERE slot=? AND cancelled=0)',[body.slot]);
         mutate(`INSERT INTO groups(slot,starts_at,dungeon_id,creator_id,revision,cancelled,updated_at) SELECT ?,?,?,?,1,0,? WHERE $ONCE ON CONFLICT(slot) DO UPDATE SET dungeon_id=excluded.dungeon_id,creator_id=excluded.creator_id,revision=groups.revision+1,cancelled=0,updated_at=excluded.updated_at`,[body.slot,slot.starts_at,body.dungeon_id,actor.id,now.toISOString()]);
         if(body.character_id){

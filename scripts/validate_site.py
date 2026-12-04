@@ -27,7 +27,7 @@ def validate(root=Path('dist')):
     js = (root / 'app.js').read_text(encoding='utf-8')
     assert re.search(r'href="styles\.css(?:\?v=[a-f0-9]+)?"', html)
     assert re.search(r'src="app\.js(?:\?v=[a-f0-9]+)?"', html)
-    assert 'fetch(DATA_ROOT+"data/site.json"' in js
+    assert 'publicJSON(DATA_ROOT+"data/site.json"' in js
     assert '"scans"' not in (root / 'data/site.json').read_text(encoding='utf-8')
 
 

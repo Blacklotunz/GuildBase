@@ -1,4 +1,4 @@
-> Historical release audit. Current production behavior and setup: [MAGAZ v1 release](v1-release.md) and [README](../README.md). Weekly quotas and verified final-boss inference supersede the former rolling/manual-only rules.
+> Historical release audit. Current production behavior and setup: [MAGAZ v1 release](v1-release.md) and [README](../README.md). Verified final-boss inference supersedes the former manual-only rule. The booking/metadata draft removes the historical proposal cap.
 
 # Istanzie / Quando? — December 2026
 
@@ -54,9 +54,7 @@ The browser removes started slots and refreshes the agenda at Rome midnight and 
 return; failures retain the previous snapshot with honest stale feedback. Rome DST conversion
 uses the existing Intl-based server implementation. No database migration or booking deletion.
 
-Quota/schedule decision pending: production still enforces six proposals per Battle.net account
-in a rolling fourteen-day window, including cancelled proposals. The UI shows the returned
-server usage, limit, scope and window. Departures remain Tue/Thu/Sat/Sun at 21:00/23:00.
+The historical proposal-cap and restricted-weekday policy is superseded. See the current README for daily departures and the booking/metadata draft for cap removal.
 
 ## Recovered recommended ranges
 
