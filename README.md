@@ -117,9 +117,9 @@ The cache policy, request audit, reproducible pre-release measurements and rollb
 The [production release record](docs/pr16-production-release.md) separates the first real scheduled run from manual publication checks. Scheduler activation is confirmed; regular hourly execution is still being observed.
 
 
-## Contributor integration draft
+## Blacklotunz contributions
 
-Tooltips/profession filtering and JavaScript formatting on this integration branch await independent review; production remains the 4 December PR16 release.
+Tooltips/profession filtering and JavaScript formatting are live through PR #18. See the [production release record](docs/pr18-production-release.md) for real enrichment counts, live checks and rollback.
 See [contribution provenance, cache compatibility, measurements and rollback](docs/blacklotunz-integration.md).
 Development formatting uses the committed lockfile: `npm ci`, `npm run lint`, and `npm run format`.
 The formatter is development-only; its independent JavaScript quality workflow does not gate the hourly collector.

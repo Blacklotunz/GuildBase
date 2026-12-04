@@ -1,8 +1,8 @@
-# Blacklotunz contributions: review-only integration
+# Blacklotunz contributions: integration review
 
 Baseline: `86c59c74aedac0c831453c8097b9e47e0c1cf08d`, production application merge `773b85a`, Worker `4a20916b-95b1-46b7-9c73-6f0883fb449d`.
-Branch: `integration/blacklotunz-tooltips-formatting`. No main merge, deployment, remote migration, reservation write or real Telegram announcement is authorized or performed by this integration.
-Production Worker version was checked read-only and remained unchanged.
+Historical pre-release branch: `integration/blacklotunz-tooltips-formatting`. The owner subsequently approved release through PR #18; see the [production release record](pr18-production-release.md). No migration, reset, synthetic production reservation or test announcement was performed.
+During the draft review, production Worker version was checked read-only and remained unchanged.
 
 ## Contribution history and conflict resolution
 
