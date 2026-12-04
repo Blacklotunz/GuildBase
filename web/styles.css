@@ -22,6 +22,7 @@ dialog{color:var(--text);background:var(--bg);border:1px solid #52664b;border-ra
 @media(max-width:700px){.brand .magaz-logo{width:60px;height:76px}.site-header{align-items:center}.brand{gap:8px}.brand a{font-size:1.1rem}.refresh #bnet-entry{max-width:160px;padding:8px 10px;text-align:center}.refresh{max-width:165px}.brand p{max-width:110px}.login-logo{width:104px;height:132px}}
 
 .auction-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.auction-card{padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--panel);min-width:0}.auction-heading{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.auction-heading h3{margin:0;overflow-wrap:anywhere}.auction-heading small{white-space:nowrap}.auction-price{font-size:1.15rem;font-weight:750;margin:14px 0 6px;font-variant-numeric:tabular-nums}.auction-card .button{width:100%;margin-top:16px;overflow-wrap:anywhere}.auction-card .availability{margin:12px 0 4px}#view-auction .privacy-note a{color:var(--accent)}
+.auction-ahprice{display:inline-block;margin-top:8px;color:var(--accent);font-size:.875rem;font-weight:700}
 @media(max-width:700px){.auction-list{grid-template-columns:1fr}.auction-card{padding:16px}#view-auction .section-heading{flex-wrap:wrap}#auction-refresh{min-height:44px}}
 
 @media(max-width:700px){.navigation a:first-of-type{grid-column:auto}}
