@@ -221,6 +221,11 @@ class CollectorTests(unittest.TestCase):
             }),
             "/data/wow/item/910": result({
                 "id": 910, "name": "Copper Dagger", "quality": {"type": "RARE"},
+                "preview_item": {
+                    "level": 12, "required_level": 5, "armor": 8,
+                    "inventory_type": {"type": "INVTYPE_WEAPON", "name": "One-Hand"},
+                    "stats": [{"type": {"name": "Stamina"}, "value": 3}],
+                },
             }),
         })
         requests = []
@@ -228,6 +233,9 @@ class CollectorTests(unittest.TestCase):
         craftable = public_projection(state, CONFIG, NOW, "ok", "ok")["craftables"][0]
         self.assertEqual(craftable["crafted_item"], {
             "id": 910, "name": "Copper Dagger", "quality": "RARE",
+            "item_level": 12, "required_level": 5, "armor": 8,
+            "inventory_type": "One-Hand", "stats": [{"name": "Stamina", "value": 3}],
+            "combat_stats_status": "available", "combat_stats_observed_at": "2026-11-22T12:00:00Z", "combat_stats_checked_at": "2026-11-22T12:00:00Z",
         })
         self.assertEqual(craftable["reagents"], [{
             "item_id": 2840, "name": "Copper Bar", "quantity": 2,
@@ -237,6 +245,29 @@ class CollectorTests(unittest.TestCase):
         later_requests = []
         refresh_craftable_details(state, client, NOW.replace(day=23), 3, later_requests)
         self.assertEqual(later_requests, [])
+
+    def test_existing_crafted_item_cache_is_refreshed_once_for_combat_stats(self):
+        state = self.first_state()
+        state["members"]["101"]["primary_professions"][0]["known_recipes"] = [
+            {"id": 900, "name": "Copper Dagger"},
+        ]
+        state["craftable_recipe_details"] = {
+            "900": {"crafted_item_id": 910, "reagents": [{"item_id": 2840, "quantity": 2}],
+                    "checked_at": "2026-11-22T12:00:00Z", "failed": False},
+        }
+        state["craftable_item_details"] = {
+            "910": {"name": "Copper Dagger", "quality": "RARE", "checked_at": "2026-11-22T12:00:00Z", "failed": False},
+            "2840": {"name": "Copper Bar", "checked_at": "2026-11-22T12:00:00Z", "failed": False},
+        }
+        client = FakeClient({
+            "/data/wow/item/910": result({"id": 910, "name": "Copper Dagger", "level": 12}),
+        })
+        requests = []
+        refresh_craftable_details(state, client, NOW, 1, requests)
+        self.assertEqual([request["endpoint"] for request in requests], ["/data/wow/item/910"])
+        self.assertTrue(state["craftable_item_details"]["910"]["combat_stats_checked"])
+        self.assertEqual(state["craftable_item_details"]["910"]["item_level"], 12)
+        self.assertNotIn("combat_stats_checked", state["craftable_item_details"]["2840"])
 
     def test_recipe_details_ignore_invalid_reagents_and_accept_classic_quality_ids(self):
         details = recipe_item_ids({

@@ -81,7 +81,10 @@
         </div>
         <section id="craftables-page" class="craftable-section" aria-labelledby="craftables-title" hidden>
           <h2 id="craftables-title">Oggetti craftabili</h2>
-          <label class="search-label" for="craftable-search">Cerca un oggetto craftabile<input id="craftable-search" type="search" autocomplete="off" placeholder="Nome o parte del nome"></label>
+          <div class="craftable-filters">
+            <label class="search-label" for="craftable-search">Cerca un oggetto craftabile<input id="craftable-search" type="search" autocomplete="off" placeholder="Nome o parte del nome"></label>
+            <label class="search-label" for="craftable-profession">Professione<select id="craftable-profession"><option value="">Tutte le professioni</option></select></label>
+          </div>
           <p id="craftable-search-status" class="muted" role="status" aria-live="polite"></p>
           <div id="craftable-results"></div>
         </section>

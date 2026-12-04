@@ -13,7 +13,7 @@ class Client:
         self.calls = []
         self.payloads = {
             "/data/wow/recipe/900": {"id": 900, "crafted_item": {"id": 910}, "reagents": [{"reagent": {"id": 2840}, "quantity": 2}]},
-            "/data/wow/item/910": {"id": 910, "name": "Copper Dagger", "quality": {"type": "RARE"}},
+            "/data/wow/item/910": {"id": 910, "name": "Copper Dagger", "quality": {"type": "RARE"}, "level": 12},
             "/data/wow/item/2840": {"id": 2840, "name": "Copper Bar", "quality": {"type": "COMMON"}},
             "/data/wow/media/item/910": {"id": 910, "assets": [{"key": "icon", "value": "https://render.worldofwarcraft.com/forever-eu/icons/56/133760.jpg"}]},
         }

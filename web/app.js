@@ -86,12 +86,42 @@ function professionGroups(data) {
     return {...group,people,maximum,leaders:people.filter(p=>numeric(p.current)&&p.current===maximum)};
   }).sort((a,b)=>a.name.localeCompare(b.name,"en"));
 }
-function filterCraftables(craftables,query="") {
+function craftableProfession(item) {
+  return typeof item?.profession==="string"&&item.profession.trim()?item.profession.trim():"Professione non disponibile";
+}
+function filterCraftables(craftables,query="",profession="") {
   const search=String(query||"").trim().toLocaleLowerCase();
+  const selectedProfession=String(profession||"").trim().toLocaleLowerCase();
   const items=Array.isArray(craftables)?craftables:[];
-  if(!search)return items;
+  if(!search&&!selectedProfession)return items;
   return items.filter(item=>
-    [item?.name,item?.crafted_item?.name].some(name=>typeof name==="string"&&name.toLocaleLowerCase().includes(search)));
+    (!search||[item?.name,item?.crafted_item?.name].some(name=>typeof name==="string"&&name.toLocaleLowerCase().includes(search)))&&
+    (!selectedProfession||craftableProfession(item).toLocaleLowerCase()===selectedProfession));
+}
+function craftableTooltipStats(item,craftedItem=item?.crafted_item||{},quality=ITEM_QUALITIES[craftedItem.quality]) {
+  const stats=[];
+  if(quality)stats.push({label:"Rarità",value:quality.label});
+  if(Number.isSafeInteger(craftedItem.id)&&craftedItem.id>0)stats.push({label:"ID oggetto",value:String(craftedItem.id)});
+  for(const [key,label] of [["item_level","Livello oggetto"],["required_level","Livello richiesto"],["armor","Armatura"]]){
+    if(numeric(craftedItem[key]))stats.push({label,value:String(craftedItem[key])});
+  }
+  if(typeof craftedItem.inventory_type==="string"&&craftedItem.inventory_type)stats.push({label:"Slot",value:craftedItem.inventory_type});
+  const itemStats=Array.isArray(craftedItem.stats)?craftedItem.stats:[];
+  for(const stat of itemStats){
+    if(!stat||typeof stat!=="object")continue;
+    const label=stat.name||stat.type?.name||stat.type||stat.key;
+    const value=stat.value??stat.amount;
+    if(typeof label==="string"&&label.trim()&&numeric(value))stats.push({label:label.trim(),value:`${value>0?"+":""}${value}`});
+  }
+  return stats;
+}
+function renderCraftableTooltipStats(item,craftedItem,statList,combatStatus,craftableName,tooltip) {
+  const quality=ITEM_QUALITIES[craftedItem.quality],stats=craftableTooltipStats(item,craftedItem,quality);
+  statList.replaceChildren();
+  for(const stat of stats){const entry=node('div'),label=node('dt',null,stat.label),value=node('dd',null,stat.value);entry.append(label,value);statList.append(entry);}
+  const hasCombatStats=numeric(craftedItem.item_level)||numeric(craftedItem.required_level)||numeric(craftedItem.armor)||!!craftedItem.stats?.length;
+  combatStatus.hidden=hasCombatStats;
+  combatStatus.hidden=hasCombatStats&&craftedItem.combat_stats_status!=='unavailable';combatStatus.textContent=craftedItem.combat_stats_status==='none'?'Nessuna statistica di combattimento prevista per questo oggetto.':craftedItem.combat_stats_status==='unavailable'?'Aggiornamento delle statistiche non disponibile. Ultimi dettagli validi conservati.':'Statistiche di combattimento non disponibili.';if(craftedItem.combat_stats_status==='none')combatStatus.hidden=false;
 }
 function playerGroups(data,mapping) {
   const assigned=new Set(); const groups=[];
@@ -245,32 +275,60 @@ function renderGuild() {
   const section=node('section','player-group');section.append(node('h2',null,'Personaggi da associare'));
   if(grouping.unmapped.length){const cards=node('div','card-grid');for(const member of grouping.unmapped)cards.append(characterCard(member));section.append(cards);}else section.append(empty('Tutti i personaggi sono associati a un gruppo condiviso.'));target.append(section);
 }
+function dismissCraftableTooltips(){for(const button of document.querySelectorAll('.craftable-name')){button.setAttribute('aria-expanded','false');button.dataset.pinned='false';const tip=button.nextElementSibling;if(tip)tip.hidden=true;}}
+function showCraftableTooltip(button){
+  dismissCraftableTooltipsExcept(button);const tip=button.nextElementSibling;tip.hidden=false;button.setAttribute('aria-expanded','true');
+  const rect=button.getBoundingClientRect(),width=tip.getBoundingClientRect().width,height=tip.getBoundingClientRect().height;
+  tip.style.left=Math.max(12,Math.min(rect.left,innerWidth-width-12))+'px';
+  tip.style.top=Math.max(12,Math.min(rect.bottom+8,innerHeight-height-12))+'px';
+}
+function dismissCraftableTooltipsExcept(button){for(const other of document.querySelectorAll('.craftable-name'))if(other!==button){other.setAttribute('aria-expanded','false');other.dataset.pinned='false';other.nextElementSibling.hidden=true;}}
 function renderCraftables(data) {
  const target=$('#craftable-results'),status=$('#craftable-search-status');target.replaceChildren();status.textContent='';
  if(!state.data||!Array.isArray(state.data.craftables)){target.append(empty('Ricette craftabili non disponibili. Aggiorna i dati del collector.'));return;}
  const visibleMembers=new Map(data.members.map(member=>[String(member.id),member]));
  const craftables=state.data.craftables.map(item=>({...item,crafters:(Array.isArray(item.crafters)?item.crafters:[]).filter(crafter=>visibleMembers.has(String(crafter.id)))})).filter(item=>item.crafters.length);
- const results=filterCraftables(craftables,$('#craftable-search').value);
+ const professionSelect=$('#craftable-profession'),selectedProfession=professionSelect.value;
+ const professions=[...new Set(craftables.map(craftableProfession))].sort((a,b)=>a.localeCompare(b,'it'));
+ const allProfessions=node('option',null,'Tutte le professioni');allProfessions.value='';
+ professionSelect.replaceChildren(allProfessions);
+ for(const profession of professions){const option=node('option',null,profession);option.value=profession;professionSelect.append(option);}
+ professionSelect.value=professions.includes(selectedProfession)?selectedProfession:'';
+ const results=filterCraftables(craftables,$('#craftable-search').value,professionSelect.value);
  status.textContent=`${results.length} ${results.length===1?'ricetta trovata':'ricette trovate'}.`;
- if(!results.length){target.append(empty($('#craftable-search').value.trim()?'Nessun oggetto corrisponde alla ricerca.':'Nessuna ricetta craftabile rilevata.'));return;}
- const list=node('ul','craftable-list');
+ if(!results.length){target.append(empty($('#craftable-search').value.trim()||professionSelect.value?'Nessun oggetto corrisponde ai filtri selezionati.':'Nessuna ricetta craftabile rilevata.'));return;}
+ const list=node('ul','craftable-list');let tooltipCount=0;
  for(const item of results){
    const row=node('li','craftable-row'),identity=node('div','craftable-identity');
    const craftedItem=item.crafted_item||{},displayName=craftedItem.name||item.name||`Recipe #${item.recipe_id}`,quality=ITEM_QUALITIES[craftedItem.quality];
-   const craftableName=node('strong','craftable-name',displayName);
-   if(quality){craftableName.dataset.quality=craftedItem.quality;craftableName.style.setProperty('--quality-color',quality.color);craftableName.title=quality.label;}
-   identity.append(craftableName,node('small','muted',item.profession||'Professione non disponibile'));
-   if(quality){const label=node('small','craftable-quality',quality.label);label.dataset.quality=craftedItem.quality;label.style.setProperty('--quality-color',quality.color);identity.append(label);}
+   if(quality)row.dataset.quality=craftedItem.quality;
+   const tooltip=node('span','craftable-tooltip'),tooltipId=`craftable-tooltip-${++tooltipCount}`;
+   tooltip.id=tooltipId;tooltip.hidden=true;tooltip.setAttribute('role','tooltip');tooltip.append(node('strong','craftable-tooltip-title',displayName));
+   const statList=node('dl','craftable-tooltip-stats'),combatStatus=node('small','craftable-tooltip-unavailable');
+   combatStatus.setAttribute('role','status');combatStatus.setAttribute('aria-live','polite');
+   tooltip.append(statList,combatStatus);
+   renderCraftableTooltipStats(item,craftedItem,statList,combatStatus,null,tooltip);
    if(Array.isArray(item.reagents)&&item.reagents.length){
-     const reagents=node('div','craftable-reagents-block');reagents.append(node('small','muted','Reagenti necessari'));
-     const reagentList=node('ul','craftable-reagents');
+     const reagentList=node('ul','craftable-tooltip-reagents');
      for(const reagent of item.reagents){
        if(!Number.isSafeInteger(reagent?.quantity)||reagent.quantity<=0)continue;
        const reagentName=typeof reagent.name==="string"&&reagent.name.trim()?reagent.name.trim():`Item #${reagent.item_id}`;
        reagentList.append(node('li',null,`${reagent.quantity} × ${reagentName}`));
      }
-     if(reagentList.childElementCount){reagents.append(reagentList);identity.append(reagents);}
+     if(reagentList.childElementCount){tooltip.append(node('strong','craftable-tooltip-section','Reagenti necessari'),reagentList);}
    }
+   const nameWrap=node('span','craftable-tooltip-wrap'),craftableName=node('button','craftable-name',displayName);
+   craftableName.type='button';craftableName.setAttribute('aria-expanded','false');craftableName.setAttribute('aria-describedby',tooltipId);
+   craftableName.addEventListener('click',()=>{const pinned=craftableName.dataset.pinned==='true';dismissCraftableTooltips();if(!pinned){craftableName.dataset.pinned='true';showCraftableTooltip(craftableName);}});
+   craftableName.addEventListener('pointerenter',event=>{if(event.pointerType==='mouse'&&Date.now()-lastTouchAt>1000)showCraftableTooltip(craftableName);});
+   craftableName.addEventListener('pointerleave',()=>{if(craftableName.dataset.pinned!=='true'&&document.activeElement!==craftableName)dismissCraftableTooltips();});
+   craftableName.addEventListener('focus',()=>{if(inputModality==='keyboard')showCraftableTooltip(craftableName);});
+   craftableName.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();dismissCraftableTooltips();}});
+   craftableName.addEventListener('blur',()=>{if(craftableName.dataset.pinned!=='true')dismissCraftableTooltips();});
+   if(quality)craftableName.dataset.quality=craftedItem.quality;
+   nameWrap.append(craftableName,tooltip);
+   identity.append(nameWrap,node('small','muted',craftableProfession(item)));
+   if(quality){const label=node('small','craftable-quality',quality.label);label.dataset.quality=craftedItem.quality;identity.append(label);}
    const crafters=node('div','craftable-crafters');crafters.append(node('span','muted','Può creare: '));
    item.crafters.forEach((crafter,index)=>{
      if(index)crafters.append(document.createTextNode(', '));
@@ -638,6 +696,7 @@ async function startShared(){
   renderHome();renderPersonal();renderDungeons();renderCalendar();renderAccount();await refreshAgenda();if(state.route==='auction')openAuction();
 }
 function route() {
+  dismissCraftableTooltips();
   const hashParts=location.hash.slice(1).split('?')[0].split('/'),requested=hashParts[0],known=["home","characters","news","guild","professions","dungeons","calendar","auction","account"];
   const view=known.includes(requested)?requested:"home";state.route=view;
   state.professionPage=view==="professions"&&hashParts[1]==="craftables"?"craftables":"rankings";
@@ -696,6 +755,11 @@ if(typeof document!=="undefined") {
   $('#news-search').addEventListener('input',()=>{if(state.data)renderNews();});
   for(const id of ['news-levels','news-professions'])$('#'+id).addEventListener('change',()=>{if(state.data)renderNews();});
   $('#craftable-search').addEventListener('input',()=>{if(state.data)renderCraftables(guildDisplayData());});
+  document.addEventListener('pointerdown',event=>{if(!event.target.closest('.craftable-tooltip-wrap'))dismissCraftableTooltips();});
+  document.addEventListener('keydown',event=>{if(event.key==='Escape')dismissCraftableTooltips();});
+  window.addEventListener('resize',dismissCraftableTooltips);
+  window.addEventListener('scroll',event=>{if(!event.target.closest?.('.craftable-tooltip'))dismissCraftableTooltips();},true);
+  $('#craftable-profession').addEventListener('change',()=>{if(state.data)renderCraftables(guildDisplayData());});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.data){refreshAgenda();}});
   window.addEventListener("hashchange",route);
   window.addEventListener("popstate",route);
@@ -721,7 +785,7 @@ if(typeof document!=="undefined"){
  function theme(){const dark=(override||(media.matches?'dark':'light'))==='dark';document.documentElement.dataset.theme=dark?'dark':'light';button.textContent=dark?'☀':'☾';button.setAttribute('aria-label',dark?'Attiva tema chiaro':'Attiva tema scuro');button.setAttribute('aria-pressed',String(dark));document.querySelector('meta[name=theme-color]').content=dark?'#090b09':'#f6f1e5';}
  button.addEventListener('click',()=>{override=document.documentElement.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('magaz.theme',override)}catch(_){}theme()});media.addEventListener('change',theme);theme();
 }
-if(typeof module!=="undefined")module.exports={publicJSON,romeDay,todayChanges,readSelection,saveSelection,personalMembers,personalMain,professionGroups,filterCraftables,playerGroups,gainEvents,recommendedDungeons,displayedData,formatCopper,requestWithinDeadline,retainedAuctionQuotes,copperParts,filterGuildEvents,latestProfessionObservation,professionObservationStatus,reliableXP,verifiedRange,completionState,fullCompletion,filterDungeons,completionPeople,nextRomeMidnight,visibleCalendarSlots};
+if(typeof module!=="undefined")module.exports={publicJSON,romeDay,todayChanges,readSelection,saveSelection,personalMembers,personalMain,professionGroups,filterCraftables,craftableTooltipStats,playerGroups,gainEvents,recommendedDungeons,displayedData,formatCopper,requestWithinDeadline,retainedAuctionQuotes,copperParts,filterGuildEvents,latestProfessionObservation,professionObservationStatus,reliableXP,verifiedRange,completionState,fullCompletion,filterDungeons,completionPeople,nextRomeMidnight,visibleCalendarSlots};
 
 if(typeof document!=='undefined'){
  $('#auction-refresh').addEventListener('click',refreshAuction);
