@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {handle} from '../backend/worker.mjs';
+const {handle}=await import(process.env.GUILDBASE_WORKER_MODULE||'../backend/worker.mjs');
 import {localDB} from '../backend/local-db.mjs';
 import Auction from '../backend/auction.mjs';
 import {MARKET} from '../backend/auction-config.mjs';
@@ -78,7 +78,7 @@ test('a failed lookup recovers after a short cooldown without expiring successfu
  }finally{s.close()}});
 test('item icons require guild membership and share a bounded server cache without leaking private data',async()=>{const s=await setup();try{
  assert.equal((await s.call('/auction/icon/17056',null)).status,401);
- let response=await s.call('/auction/icon/17056');assert.equal(response.status,200);assert.equal(response.headers.get('Content-Type'),'image/png');assert.equal(response.headers.get('Cache-Control'),'no-store');const count=s.state.calls.length;
+ let response=await s.call('/auction/icon/17056');assert.equal(response.status,200);assert.equal(response.headers.get('Content-Type'),'image/png');assert.equal(response.headers.get('Cache-Control'),'private, max-age=86400');const count=s.state.calls.length;
  response=await s.call('/auction/icon/17056',s.users[1]);assert.equal(response.status,200);assert.equal(s.state.calls.length,count);
  s.state.status=404;response=await s.call('/auction/icon/7067');assert.equal(response.status,204);const failedCount=s.state.calls.length;assert.equal((await s.call('/auction/icon/7067')).status,204);assert.equal(s.state.calls.length,failedCount);
  }finally{s.close()}});

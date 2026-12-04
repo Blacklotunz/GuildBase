@@ -12,3 +12,4 @@ backend/wrangler.toml
 node_modules/
 backend/dist/
 
+backend/wrangler.telegram-test.json

@@ -19,6 +19,8 @@ def main():
     # State artifacts expire after seven days, even if scheduling stops.
     # 23 days in the file + 7 days in storage stays within the 30-day cap.
     config['retention_days'] = min(config['retention_days'], 23)
+    # Non-personal definitions: 83 days in state + seven in artifact storage.
+    config['metadata_retention_days'] = min(config.get('metadata_retention_days', 90), 83)
     state = read_json(Path('state/latest.json'), empty_state(now))
     previous = state.get('last_success_at')
     credentials = [os.environ.get(n) for n in ('BLIZZARD_CLIENT_ID', 'BLIZZARD_CLIENT_SECRET')]

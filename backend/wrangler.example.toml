@@ -10,11 +10,9 @@ CATALOG_URL = "https://mbarisione.github.io/GuildBase/data/dungeons.json"
 # Keep true only during the verified migration. Final production uses false.
 LEGACY_AUTH_ENABLED = "false"
 ORGANIZERS_ENABLED = "false"
-PROPOSAL_LIMIT = "6"
-PROPOSAL_PERIOD = "calendar_week"
 TELEGRAM_ENABLED = "false"
-TELEGRAM_CHAT_TYPE = "supergroup"
-PROPOSAL_LIMIT_SCOPE = "account"
+# Explicit destination type: group, supergroup or channel. Keep disabled for review.
+TELEGRAM_CHAT_TYPE = "channel"
 
 [assets]
 directory = "../web"

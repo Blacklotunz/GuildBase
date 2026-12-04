@@ -20,15 +20,15 @@ Existing reservations keep their original character even after the displayed cha
 
 ## Proposals and calendar
 
-Six proposals per authenticated account per **calendar week**, Monday 00:00 Europe/Rome to next Monday 00:00.
-`backend/proposals.mjs` derives SQL enforcement and response usage from the same DST-aware boundaries.
-Creation audit records count, including cancelled proposals; reservations do not. Existing records since Monday count
-in the release week. Concurrent sixth/seventh submissions cannot both succeed; identical retries consume one proposal.
-The fixed policy is validated against `PROPOSAL_LIMIT=6`, `PROPOSAL_LIMIT_SCOPE=account`, `PROPOSAL_PERIOD=calendar_week`.
+There is no weekly per-account proposal limit. Historical creation/cancellation audit remains unchanged.
+Ownership, slot/role capacity, atomicity and request-id idempotency remain enforced.
 
-The calendar independently shows today plus six Rome dates and only future departures, Tue/Thu/Sat/Sun at 21:00/23:00.
-At local midnight the server/browser advance the window. Stored future groups are not deleted when outside the window.
-Start times impose no fixed duration.
+The calendar independently shows 14 consecutive slots, every day at 21:00/23:00 Europe/Rome. Each expires exactly
+one hour after departure (exclusive boundary). At expiry its counterpart seven local calendar days later enters;
+calendar dates rather than 168-hour intervals preserve DST correctness. The API, browser and Telegram proposal links
+share this expiry. Existing proposals allow explicit capacity-limited joins during the grace hour; verbal consent
+is coordinated by members. Creation still requires a future departure. Retained bookings are never recreated by a
+window change. Start times impose no fixed duration.
 
 ## Completions and collection
 
@@ -44,10 +44,17 @@ cannot overwrite that preference. Observation timestamps are not run dates. [Cov
 Collection keeps the existing `en_US` locale, below-level-10 availability handling and Moon Nez diagnostics. Failures
 preserve valid observations with their original timestamps. Equipment media is a shared, retained item-ID cache;
 optional icon failures do not make a valid roster unusable. Rendering uses published JSON and verified CDN images.
+The profile `/professions` response includes learned recipes in each tier's `known_recipes`; the public snapshot
+groups them by profession and recipe ID in `craftables`, listing every guild character known to craft each recipe.
+When the static Forever recipe/item endpoints provide the data, entries also include `crafted_item` (name, WoW
+quality, and available combat stats) and `reagents` (item names and quantities). These optional lookups are cached
+and request-bounded; unavailable details are omitted rather than blocking roster collection. Combat stats are
+collected alongside recipe details and included in the published snapshot, so opening a tooltip makes no API request.
 
 ## Retention and deployment
 
-Groups, positive confirmations, audit and idempotency commands expire after 30 days. Sessions, proofs and tokens have
+Group/proposal and Telegram outbox history expires 30 days after scheduled departure (`starts_at`), not proposal creation.
+Positive confirmations expire 30 days after confirmation; audit and idempotency commands expire 30 days after creation. Sessions, proofs and tokens have
 separate cleanup. Negative corrections are account preferences and cascade when the character association is removed.
 D1 contains no collector comparison state; no D1 database is published in GitHub artifacts.
 Collector state/artifact retention and the public seven-day event window remain unchanged.

@@ -21,7 +21,7 @@ All eight original hash routes remain supported:
 | I ragazzi | `#guild` | Current display/explicit player associations; read-only member details |
 | Professioni | `#professions` | Primary/secondary skills, top three scores and accessible character names |
 | Istanzie | `#dungeons` | Recommended ranges and effective automatic/manual completion filters |
-| Quando? | `#calendar` | Seven Rome dates, future departures and role-based bookings |
+| Quando? | `#calendar` | 14 rolling departures and role-based bookings |
 | Smazzi | `#auction` | Forever EU PvP Alliance search and account-synchronized favorites |
 
 Italian interface and official English game names (`en_US`), cream/dark themes, sticky mobile navigation,
@@ -29,21 +29,26 @@ and home-screen manifest. There is no offline cache of authenticated data. Missi
 
 ## Current rules
 
-- **Weekly proposals:** six per Battle.net account, Monday 00:00 Europe/Rome through the next Monday.
-  DST-aware, counted by creation time; cancellations still count, joining does not. Atomic guards and idempotent retries remain in D1.
-- **Calendar:** today plus six local dates; Tue/Thu/Sat/Sun at 21:00 and 23:00. Times are starts, not fixed durations.
-  Future bookings remain stored and enter the window automatically. First proposer chooses the instance.
+Booking, metadata caching and session-expiry improvements are live. See the [4 December production release record](docs/pr16-production-release.md).
+
+- **Proposals:** no per-account weekly limit. Slot uniqueness, role capacity, verified ownership, atomic guards and idempotent retries remain in D1.
+- **Calendar:** 14 consecutive departures, every day at 21:00 and 23:00 Europe/Rome. Each expires exactly one hour
+  after departure; its counterpart seven local calendar days later enters then, including across DST. Explicit joins
+  to existing proposals remain possible during that grace hour when the role has capacity. New proposals require
+  future departures. First proposer chooses the instance; this does not impose a dungeon duration.
 - **Completion:** a positive count for a verified final encounter of that exact Forever instance, or a retained manual confirmation.
   Ten of 35 instances have verified encounter/statistic mappings. Missing statistics remain unknown.
   Explicit manual exclusion wins over subsequent scans until automatic detection is explicitly restored.
   Observation time is never presented as the date of a historical run.
 - **Equipment icons:** shared item-ID media cache populated by the collector, verified Forever media URLs, compact fallback on failure.
-  No item metadata requests occur when opening character details.
+  Opening character details makes no item metadata requests. Craftable item details, including available combat stats, are
+  collected in the background and published in the static snapshot; tooltips make no requests.
 - **Auction:** pinned Forever AH key 18 / Blizzard house 110, EU PvP Alliance. Integer copper per unit;
   display uses gold/silver/copper. Shared 15-minute checks preserve source timestamps and last valid quotes.
 
 [Final release audit and coverage](docs/v1-release.md) records sources, unresolved mappings and acceptance evidence.
 [v1.1 Telegram setup, recovery and Moon Nez findings](docs/v1.1-release.md) covers the disabled-by-default proposal notifications.
+[v1.1.1 private-channel review and owner setup](docs/v1.1.1-telegram-channel.md) documents channel support and the audit handoff; it is not deployed.
 [Battle.net implementation](docs/battlenet-accounts.md) covers sessions and secure setup.
 
 ## Local development and checks
@@ -62,7 +67,7 @@ Use `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET` in the same shell for coll
 
 ```powershell
 python -m unittest discover -s tests -v
-node --test tests/dashboard.test.cjs tests/shared.test.mjs tests/accounts.test.mjs tests/auction.test.mjs tests/weekly.test.mjs tests/pages.test.cjs tests/telegram.test.mjs
+node --test tests/dashboard.test.cjs tests/shared.test.mjs tests/accounts.test.mjs tests/auction.test.mjs tests/public-cache.test.mjs tests/pages.test.cjs tests/telegram.test.mjs
 node backend/build.mjs
 python scripts/build.py
 python scripts/validate_site.py
@@ -91,14 +96,30 @@ npx.cmd --yes wrangler@4 deploy --config backend/wrangler.toml
    [Secret settings](https://github.com/mbarisione/GuildBase/settings/secrets/actions).
 4. Check both the published `/GuildBase/` and normal authenticated `/app/` paths. Never publish state, credentials or D1 dumps.
 
-Collection is scheduled every three hours (`17 */3 * * *`), with overlapping runs serialized. Usable partial scans publish;
+Collection is scheduled hourly (`17 * * * *`), with overlapping runs serialized. Usable partial scans publish;
 authentication failures, source outages and unusable output preserve the last working dashboard. State lives in the
-`guildbase-state` artifact, expires after seven days and is replaced after successful recovery. The cloud state TTL is
+`guildbase-state` artifact, expires after seven days and is replaced after successful recovery. Personal cloud observations expire after
 23 days plus at most seven days in artifact storage; old observations and old artifact copies are actually removed.
 Failed refreshes retain valid values and their original observation timestamps. Public events cover seven days.
 
-D1 keeps accounts/preferences, sessions and transactional booking data separately. Groups, positive confirmations,
-audit and command records expire after 30 days. Negative completion corrections are user preferences, not re-dated
-Blizzard observations; character-association deletion cascades them. Collector icon caches obey state retention.
+D1 keeps accounts/preferences, sessions and transactional booking data separately. Group/proposal and Telegram outbox
+history expires 30 days after scheduled departure (`starts_at`), not creation. Positive confirmations expire 30 days after
+confirmation; audit and command records expire 30 days after creation. Negative completion corrections are user preferences, not re-dated
+Blizzard observations; character-association deletion cascades them. Non-personal item/recipe/media definitions have a separate configurable 90-day maximum (83 days in cloud state plus seven in artifact storage); their successful refresh interval is 30 days. Personal learned recipes, equipment and character associations keep the original TTL.
 If no publication succeeds for 30 days, disable Pages until refreshed: static hosting does not expire its files automatically.
 The Worker cron also performs cleanup. See [current shared-service operations](docs/shared-service.md).
+
+## Booking and metadata release
+
+The cache policy, request audit, reproducible pre-release measurements and rollback are documented in
+[Booking and metadata optimization](docs/booking-metadata-optimization.md). Production Telegram remains active on the existing private guild channel; this draft does not change delivery configuration.
+
+The [production release record](docs/pr16-production-release.md) separates the first real scheduled run from manual publication checks. Scheduler activation is confirmed; regular hourly execution is still being observed.
+
+
+## Blacklotunz contributions
+
+Tooltips/profession filtering and JavaScript formatting are live through PR #18. See the [production release record](docs/pr18-production-release.md) for real enrichment counts, live checks and rollback.
+See [contribution provenance, cache compatibility, measurements and rollback](docs/blacklotunz-integration.md).
+Development formatting uses the committed lockfile: `npm ci`, `npm run lint`, and `npm run format`.
+The formatter is development-only; its independent JavaScript quality workflow does not gate the hourly collector.

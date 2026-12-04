@@ -10,7 +10,6 @@ async function check(p){
  const peek=hall.locator('.character-peek').first();if(await peek.count()){await peek.click();assert.equal(await peek.getAttribute('aria-expanded'),'true');assert.equal(await peek.locator('.character-tooltip').isVisible(),true);}assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  await p.locator('#dungeon-completion').selectOption('completed');const confirmed=await p.evaluate(()=>{const m=personalMain(state.data,state.selection);return m?shared.catalog.dungeons.filter(d=>completionState(m,d,shared.snapshot.manual_completions,shared.snapshot.completion_overrides||[]).completed===true).length:0;});assert.equal(await p.locator('.dungeon-card').count(),confirmed);await p.locator('#dungeon-reset').click();
  await go(p,'calendar');assert.equal(await p.locator('#participant-panel').count(),0);const expectedSlots=await p.evaluate(()=>visibleCalendarSlots(shared.snapshot.slots,sharedNow()).length);assert.equal(await p.locator('#agenda-list .group-card').count(),expectedSlots);assert.ok(expectedSlots<=8);
- const quota=await p.evaluate(()=>shared.me?.proposal_quota);if(quota)assert.match(await p.locator('#proposal-usage').innerText(),new RegExp(`Proposte questa settimana.*${quota.used}/${quota.limit}`));
- return {defaultRecommendations:expected.length,catalog:35,rangeOverlap:true,inlineDetails:true,retainedConfirmedCharacters:true,slots:expectedSlots,quota:quota?{limit:quota.limit,period:quota.period,week_start:quota.week_start,week_end:quota.week_end,scope:quota.scope}:null};
+ return {defaultRecommendations:expected.length,catalog:35,rangeOverlap:true,inlineDetails:true,retainedConfirmedCharacters:true,slots:expectedSlots};
 }
 module.exports={check};

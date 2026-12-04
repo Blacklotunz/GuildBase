@@ -20,7 +20,7 @@ Il 30 novembre 2026 il login reale del proprietario è riuscito e il profilo For
 
 La sessione usa un cookie opaco host-only `Secure`, `HttpOnly`, `SameSite=Lax`, con scadenza assoluta di 30 giorni. D1 conserva solo l'hash del cookie. Le scritture richiedono origine esatta e token CSRF. **Esci** revoca la sessione corrente; **Esci da tutti i dispositivi** le revoca tutte. Il personaggio visualizzato e le preferenze sono sincronizzati in D1 con controllo di versione; le preferenze locali del sito pubblico non provano proprietà e non vengono importate automaticamente.
 
-Non sono previsti organizzatori. `ORGANIZERS_ENABLED=false` disattiva bootstrap e gestione ruoli. Chi pubblica per primo in uno slot libero sceglie il dungeon e gestisce la propria proposta; le prenotazioni e le conferme manuali richiedono personaggi verificati. Il limite è **sei proposte per account Battle.net per settimana di calendario**, da lunedì 00:00 Europe/Rome al lunedì successivo, inclusa l'ora legale. Le proposte annullate continuano a contare; unirsi a un gruppo non consuma una proposta. Guardie SQL e uso visibile condividono gli stessi estremi. I reinvii idempotenti contano una volta. Configurazione: `PROPOSAL_LIMIT=6`, `PROPOSAL_PERIOD=calendar_week`, `PROPOSAL_LIMIT_SCOPE=account`.
+Non sono previsti organizzatori. `ORGANIZERS_ENABLED=false` disattiva bootstrap e gestione ruoli. Chi pubblica per primo in uno slot libero sceglie il dungeon e gestisce la propria proposta; le prenotazioni e le conferme manuali richiedono personaggi verificati. Non esiste un limite settimanale per account. Restano guardie transazionali, posti univoci e reinvii idempotenti.
 
 `LEGACY_AUTH_ENABLED=false` ritira l'accesso tramite chiave organizzatore e inviti. Il collegamento di un partecipante precedente richiede sia il vecchio invito sia proprietà Battle.net verificata di tutti i suoi personaggi. Preserva ID e prenotazioni e revoca il vecchio codice. Conflitti non vengono risolti per soprannome e nessuna associazione viene sottratta a un altro partecipante. Prima del passaggio non risultavano partecipanti legacy da collegare.
 
@@ -37,14 +37,14 @@ npx.cmd --yes wrangler@4 deploy --config backend/wrangler.toml
 
 Il primo comando richiede Client ID e Client Secret in prompt nascosti, valida la coppia e carica `BLIZZARD_CLIENT_ID`, `BLIZZARD_CLIENT_SECRET` e, solo se assente, una nuova `BNET_TOKEN_KEY`. Non rigenerare quest'ultima su un database con token cifrati. Non inserire valori nel TOML, in Git, URL o chat. Il vecchio secret `ORGANIZER_KEY` può essere eliminato dopo il passaggio verificato; non serve all'accesso Battle.net.
 
-Token Blizzard e refresh token restano sul server cifrati AES-GCM. La diagnostica salva solo fase, stato HTTP, tipi dei campi e messaggi sicuri, senza credenziali, Authorization, codici o token. I log Worker di osservabilità sono disabilitati. Token, prove e transazioni hanno pulizia effettiva; i token hanno al massimo 30 giorni di conservazione. Identità e preferenze persistono. Audit/gruppi/conferme mantengono la retention di 30 giorni del servizio; la quota settimanale resta quindi verificabile. Nessun token o database D1 viene pubblicato negli artifact Pages.
+Token Blizzard e refresh token restano sul server cifrati AES-GCM. La diagnostica salva solo fase, stato HTTP, tipi dei campi e messaggi sicuri, senza credenziali, Authorization, codici o token. I log Worker di osservabilità sono disabilitati. Token, prove e transazioni hanno pulizia effettiva; i token hanno al massimo 30 giorni di conservazione. Identità e preferenze persistono. Audit/gruppi/conferme mantengono la retention di 30 giorni del servizio; la cronologia resta invariata. Nessun token o database D1 viene pubblicato negli artifact Pages.
 
 Il Worker serve solo gli asset frontend consentiti e le icone di gioco verificate e inoltra solo i tre JSON pubblici dalla dashboard Pages, senza cookie o token. Il workflow esistente mantiene cron, recupero stato, retention e pubblicazione parziale del collector. Il deploy Worker è separato da quello Pages.
 
 ## Verifiche
 
 ```powershell
-node --test tests/accounts.test.mjs tests/shared.test.mjs tests/dashboard.test.cjs tests/auction.test.mjs tests/weekly.test.mjs tests/pages.test.cjs
+node --test tests/accounts.test.mjs tests/shared.test.mjs tests/dashboard.test.cjs tests/auction.test.mjs tests/public-cache.test.mjs tests/pages.test.cjs
 node tests/accounts-browser.cjs
 node backend/build.mjs
 python -m unittest discover -s tests -v
@@ -52,4 +52,4 @@ python scripts/build.py
 python scripts/validate_site.py
 ```
 
-I test browser richiedono `playwright-core` in `NODE_PATH`, Edge e OpenSSL locali. Usano HTTPS e provider/D1 isolati, senza chiamate Blizzard o dati sintetici in produzione. Coprono consenso negato, replay, scadenze, proprietà, migrazione, preferenze tra sessioni, prenotazioni, assenza di privilegi organizzatore, quota e concorrenza. La prova browser HTTPS blocca i cookie di terze parti a 390 e 1440 px; non sostituisce un collaudo su telefono reale. `tests/battlenet-live.cjs` permette un login interattivo reale e un controllo di reload, senza leggere segreti né creare prenotazioni. I controlli pubblicati e su telefono vanno riportati separatamente dai test isolati.
+I test browser richiedono `playwright-core` in `NODE_PATH`, Edge e OpenSSL locali. Usano HTTPS e provider/D1 isolati, senza chiamate Blizzard o dati sintetici in produzione. Coprono consenso negato, replay, scadenze, proprietà, migrazione, preferenze tra sessioni, prenotazioni, assenza di privilegi organizzatore, assenza di quota settimanale e concorrenza. La prova browser HTTPS blocca i cookie di terze parti a 390 e 1440 px; non sostituisce un collaudo su telefono reale. `tests/battlenet-live.cjs` permette un login interattivo reale e un controllo di reload, senza leggere segreti né creare prenotazioni. I controlli pubblicati e su telefono vanno riportati separatamente dai test isolati.

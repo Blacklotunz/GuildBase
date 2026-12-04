@@ -1,25 +1,25 @@
 """Run locally: masked client prompts, private stdin to Wrangler, no secret files."""
+import argparse
 import getpass
 import json
 import re
 import secrets
-import shutil
-import subprocess
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
-config = root / 'backend/wrangler.toml'
-if not config.exists():
-    raise SystemExit('Personal Wrangler configuration is missing.')
-npx = Path(shutil.which('npx.cmd') or shutil.which('npx'))
-npx_js = npx.parent / 'node_modules/npm/bin/npx-cli.js'
-command = ['node', str(npx_js)] if npx_js.exists() else [str(npx)]
+try:
+    from wrangler_target import target, provisioned, run
+except ModuleNotFoundError:
+    from scripts.wrangler_target import target, provisioned, run
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--config', default=str(root / 'backend/wrangler.toml'))
+args = parser.parse_args()
+selected = target(args.config)
+provisioned(selected)
+config = selected['path']
+print('Selected Battle.net Worker: ' + selected['data']['name'])
 def wrangler(args, data=None):
-    result = subprocess.run(command + ['--yes', 'wrangler@4'] + args + ['--config', str(config)],
-        input=data, text=True, encoding='utf-8', capture_output=True, cwd=root)
-    if result.returncode:
-        raise SystemExit('Wrangler setup failed. No private command output has been printed. Check your personal Wrangler login.')
-    return result.stdout
+    return run(target(config), args, data)
 
 existing = json.loads(wrangler(['secret', 'list']))
 names = {item['name'] for item in existing}

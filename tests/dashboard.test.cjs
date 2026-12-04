@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { romeDay, todayChanges, readSelection, saveSelection, personalMembers, professionGroups } = require('../web/app.js');
+const { romeDay, todayChanges, readSelection, saveSelection, personalMembers, professionGroups, filterCraftables, craftableTooltipStats } = require('../web/app.js');
 const { personalMain, playerGroups, gainEvents } = require('../web/app.js');
 const { recommendedDungeons } = require('../web/app.js');
 test('dungeon recommendations use explicit main and verified Forever ranges only',()=>{
@@ -82,6 +82,31 @@ test('profession rankings include secondary skills, ties, localized names, unkno
   assert.equal(groups.find(g=>g.id==='185').name,'Cooking');
 });
 
+test('craftable search and profession filter combine case-insensitively',()=>{
+ const crafts=[{name:'Copper Dagger'},{name:'Rough Grinding Stone'}];
+ assert.deepEqual(filterCraftables(crafts,'  dagger '),[crafts[0]]);
+ assert.deepEqual(filterCraftables([{name:'Plans: Copper Dagger',crafted_item:{name:'Copper Dagger'}}],'dagger'),[{name:'Plans: Copper Dagger',crafted_item:{name:'Copper Dagger'}}]);
+ const professions=[{name:'Copper Dagger',profession:'Blacksmithing'},{name:'Copper Dagger',profession:'Engineering'}];
+ assert.deepEqual(filterCraftables(professions,'dagger','blacksmithing'),[professions[0]]);
+ assert.deepEqual(filterCraftables(professions,'stone','Blacksmithing'),[]);
+ assert.deepEqual(filterCraftables([...crafts,{recipe_id:3}],''),[...crafts,{recipe_id:3}]);
+ assert.deepEqual(filterCraftables(crafts,'   '),crafts);
+ assert.deepEqual(filterCraftables(crafts,'unknown'),[]);
+ assert.deepEqual(filterCraftables(null,'dagger'),[]);
+});
+
+test('craftable tooltip reports rarity and item stats without profession duplication or invented stats',()=>{
+ const item={profession:'Blacksmithing',crafted_item:{id:910,quality:'RARE',item_level:12,armor:8,stats:[{type:{name:'Stamina'},value:3}]}};
+ assert.deepEqual(craftableTooltipStats(item),[
+  {label:'Rarità',value:'Raro'},
+  {label:'ID oggetto',value:'910'},
+  {label:'Livello oggetto',value:'12'},
+  {label:'Armatura',value:'8'},
+  {label:'Stamina',value:'+3'}
+ ]);
+ assert.deepEqual(craftableTooltipStats({crafted_item:{}}),[]);
+});
+
 test('display filtering preserves source roster, history and unknown IDs',()=>{const {displayedData}=require('../web/app.js');const data={members:[{id:1},{id:2}],events:[{member_id:2}]};assert.deepEqual(displayedData(data,['2','999']).members,[{id:1}]);assert.equal(data.members.length,2);assert.equal(displayedData(data,['2']).events,data.events);});
 
 test('XP needs a verified current-level numerator and denominator; missing is never zero',()=>{
@@ -114,11 +139,12 @@ test('dungeon filters combine confirmations with inclusive levels and half-open 
  assert.equal(completionPeople(catalog.dungeons[2],people,[]).missing.length,0);
 });
 
-test('calendar midnight and visible window respect Rome DST and exclude started slots',()=>{
+test('calendar respects Rome DST and keeps grace slots until exact expiry',()=>{
  const {nextRomeMidnight,visibleCalendarSlots}=require('../web/app.js');
  for(const [now,next] of [['2026-03-28T23:00:00Z','2026-03-29T22:00:00Z'],['2026-10-24T22:00:00Z','2026-10-25T23:00:00Z'],['2026-12-01T22:59:59Z','2026-12-01T23:00:00Z']])assert.equal(new Date(nextRomeMidnight(new Date(now))).toISOString(),new Date(next).toISOString());
  const slots=[{slot:'2026-12-01/21:00',starts_at:'2026-12-01T20:00:00Z'},{slot:'2026-12-08/21:00',starts_at:'2026-12-08T20:00:00Z'}];
- assert.equal(visibleCalendarSlots(slots,new Date('2026-12-01T22:59:59Z')).length,0);
+ assert.deepEqual(visibleCalendarSlots(slots,new Date('2026-12-01T20:59:59.999Z')),slots);
+ assert.deepEqual(visibleCalendarSlots(slots,new Date('2026-12-01T21:00:00Z')),slots.slice(1));
  assert.deepEqual(visibleCalendarSlots(slots,new Date('2026-12-01T23:00:00Z')),slots.slice(1));
 });
 
@@ -135,4 +161,31 @@ test('verified final encounter inference, missing statistics and persistent manu
  for(const field of [{name:'Wrong boss'},{statistic_id:99},{count:null},{dungeon_id:'other'}])assert.equal(completionState({...m,dungeon_evidence:m.dungeon_evidence.map(e=>({...e,...field}))},d).completed,null);
  assert.equal(completionState(m,{...d,final_encounters:[]}).completed,null);
  const eligible={...m,level:15};assert.equal(filterDungeons({dungeons:[d]},eligible,[]).length,0);assert.equal(filterDungeons({dungeons:[d]},eligible,[],{},correction).length,1);
+});
+
+
+test('guild feed name search and independent type filters compose without changing full history',()=>{
+ const {filterGuildEvents}=require('../web/app.js'),events=[{member_name:'Muriz Zone',kind:'level'},{member_name:'Muriz Zone',kind:'profession:186'},{member_name:'Wazza Gana',kind:'profession:164'}];
+ assert.equal(filterGuildEvents(events).length,3);assert.deepEqual(filterGuildEvents(events,{query:'  MURIZ ',levels:false}),[events[1]]);
+ assert.deepEqual(filterGuildEvents(events,{professions:false}),[events[0]]);assert.equal(filterGuildEvents(events,{levels:false,professions:false}).length,0);
+ assert.equal(filterGuildEvents(events,{query:'absent'}).length,0);assert.equal(events.length,3);
+});
+test('profession summary uses latest valid observation while each stale or unknown value stays honest',()=>{
+ const {latestProfessionObservation,professionObservationStatus}=require('../web/app.js'),data={last_success_at:'2026-12-01T12:00:00Z',members:[{primary_professions:[],freshness:{professions:'2026-12-01T12:00:00Z'}},{secondary_professions:[{current:0}],freshness:{professions:'2026-11-30T12:00:00Z'}},{primary_professions:null,freshness:{professions:'invalid'}}]};
+ assert.equal(latestProfessionObservation(data),'2026-12-01T12:00:00Z');assert.equal(professionObservationStatus(data.members[1].freshness.professions,data,Date.parse(data.last_success_at)),'Dato non aggiornato');assert.equal(professionObservationStatus(null,data),'Osservazione non disponibile');
+ assert.equal(professionObservationStatus(data.last_success_at,data,Date.parse(data.last_success_at)),'');assert.equal(latestProfessionObservation({members:[]}),null);
+});
+test('coin parts omit zero denominations while unknown and zero remain distinct',()=>{
+ const {copperParts}=require('../web/app.js');assert.deepEqual(copperParts(10000),[{name:'gold',amount:1}]);assert.deepEqual(copperParts(282),[{name:'silver',amount:2},{name:'copper',amount:82}]);assert.deepEqual(copperParts(0),[{name:'copper',amount:0}]);assert.deepEqual(copperParts(null),[]);assert.deepEqual(copperParts(-1),[]);
+});
+
+
+test('auction deadline covers a stalled response/body and permits the next attempt',async()=>{
+ const {requestWithinDeadline}=require('../web/app.js'),controller=new AbortController();let finish;
+ await assert.rejects(requestWithinDeadline(()=>new Promise(r=>finish=r),15,controller),/Tempo di attesa esaurito/);assert.equal(controller.signal.aborted,true);
+ finish('late stale response');assert.equal(await requestWithinDeadline(()=>Promise.resolve('next result'),100),'next result');
+ const newer=new AbortController(),old=requestWithinDeadline(()=>new Promise(()=>{}),100,newer);newer.abort();await assert.rejects(old,/interrotta/);
+});
+test('retaining a valid auction quote never advances its source timestamp or invents a price',()=>{
+ const {retainedAuctionQuotes}=require('../web/app.js'),items=[{id:17056,name:'Light Feather',copper:282,quantity:4,observed_at:'2026-12-01T10:00:00Z'},{id:7067,copper:null,observed_at:null}];const retained=retainedAuctionQuotes(items,'Light');assert.equal(retained[0].copper,282);assert.equal(retained[0].observed_at,items[0].observed_at);assert.equal(retained[0].stale,true);assert.equal(retained[1].copper,null);assert.equal(retained[1].observed_at,null);assert.equal(items[0].stale,undefined);
 });

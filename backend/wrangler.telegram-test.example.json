@@ -1,0 +1,40 @@
+{
+  "name": "guildbase-telegram-test",
+  "account_id": "SET_PERSONAL_ACCOUNT_ID",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-30",
+  "workers_dev": true,
+  "vars": {
+    "GUILDBASE_ENV": "test",
+    "APP_URL": "https://guildbase-telegram-test.personal-migration.workers.dev/app/",
+    "ALLOWED_ORIGINS": "https://guildbase-telegram-test.personal-migration.workers.dev",
+    "ROSTER_URL": "https://mbarisione.github.io/GuildBase/data/site.json",
+    "CATALOG_URL": "https://mbarisione.github.io/GuildBase/data/dungeons.json",
+    "LEGACY_AUTH_ENABLED": "false",
+    "ORGANIZERS_ENABLED": "false",
+    "TELEGRAM_CHAT_TYPE": "channel",
+    "TELEGRAM_ENABLED": "false"
+  },
+  "assets": {
+    "directory": "../web",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "observability": {
+    "enabled": false
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "guildbase-telegram-test",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "31 */3 * * *",
+      "* * * * *"
+    ]
+  }
+}
