@@ -1,6 +1,6 @@
 # PR #16: targeted session-expiry review
 
-Reviewed baseline: `1a9a363bfa767d3380904c4fee46774eb6090bd2`. Review branch remains draft; no merge or deployment.
+Reviewed baseline: `1a9a363bfa767d3380904c4fee46774eb6090bd2`. This records the pre-release review; the owner subsequently authorized release on 4 December. See the [production release record](pr16-production-release.md).
 All booking writes and Telegram calls in acceptance use isolated D1 and mocked providers. No production reservation, credential, notification or configuration was changed.
 
 ## Confirmed defects and narrow fixes
@@ -35,9 +35,9 @@ These are fixture checks, not a fresh production Battle.net login. Browsers cann
 
 ## Actual hourly scheduler acceptance
 
-Read-only, cache-busted GitHub Actions queries for `update.yml` show **no `event=schedule` execution after the hourly schedule merge** (`204cead`, 3 December 2026 around 15:23 UTC). The configured cron remains `17 * * * *`.
+At the 3 December review, read-only, cache-busted GitHub Actions queries for `update.yml` showed **no `event=schedule` execution after the hourly schedule merge** (`204cead`, 3 December 2026 around 15:23 UTC). The configured cron remains `17 * * * *`.
 
 The latest actual [scheduled run 47020538005](https://github.com/mbarisione/GuildBase/actions/runs/47020538005) was created at **3 December 2026 02:32:32 UTC / 03:32:32 Europe/Rome**, source `e8762fb`, and succeeded under the earlier configuration. It is not hourly-schedule acceptance.
 The newest [manual run 47141826647](https://github.com/mbarisione/GuildBase/actions/runs/47141826647), created at 15:42:43 UTC / 16:42:43 Rome, also succeeded, but its event is `workflow_dispatch` and is not counted.
 
-Hourly scheduler acceptance remains pending. No manual run was dispatched to substitute for it, and no workflow setting was changed.
+Activation was confirmed on 4 December by actual scheduled run `47301872468`; see the production release record for counts, timing and publication. Regular hourly cadence remains a separate observation. No manual run was counted as scheduler acceptance and no replacement scheduler was introduced.

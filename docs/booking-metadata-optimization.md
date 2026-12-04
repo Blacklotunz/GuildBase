@@ -1,6 +1,6 @@
 # Booking simplification and shared metadata: draft review
 
-Status: review only, 3 December 2026. No merge, deployment, remote migration, production booking write or Telegram announcement was performed.
+Historical pre-release review: 3 December 2026. The reviewed changes were released on 4 December as merge `773b85a`; see the [production release record](pr16-production-release.md). No remote migration, reset, synthetic booking or test announcement was performed.
 Baseline main: `2193e1a7f35c3228f8c7e77872a81bda5dd9fb98`. Read-only production verification matched its normalized `web/app.js` exactly.
 Active production Worker version: `6403ac88-d8a3-4c17-b198-5a3354b6c2df`, `guildbase-api`, D1 `guildbase`.
 The active version has `TELEGRAM_ENABLED=true`, `TELEGRAM_CHAT_TYPE=channel`. These settings and the existing private guild destination remain untouched.

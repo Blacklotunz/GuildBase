@@ -29,7 +29,7 @@ and home-screen manifest. There is no offline cache of authenticated data. Missi
 
 ## Current rules
 
-The booking/metadata changes below are review-only on this branch; production keeps the previous behavior until approved rollout.
+Booking, metadata caching and session-expiry improvements are live. See the [4 December production release record](docs/pr16-production-release.md).
 
 - **Proposals:** no per-account weekly limit. Slot uniqueness, role capacity, verified ownership, atomic guards and idempotent retries remain in D1.
 - **Calendar:** 14 consecutive departures, every day at 21:00 and 23:00 Europe/Rome. Each expires exactly one hour
@@ -108,7 +108,9 @@ Blizzard observations; character-association deletion cascades them. Non-persona
 If no publication succeeds for 30 days, disable Pages until refreshed: static hosting does not expire its files automatically.
 The Worker cron also performs cleanup. See [current shared-service operations](docs/shared-service.md).
 
-## Booking and metadata review
+## Booking and metadata release
 
-The draft changes, cache policy, request audit, reproducible measurements and review-only rollout are documented in
+The cache policy, request audit, reproducible pre-release measurements and rollback are documented in
 [Booking and metadata optimization](docs/booking-metadata-optimization.md). Production Telegram remains active on the existing private guild channel; this draft does not change delivery configuration.
+
+The [production release record](docs/pr16-production-release.md) separates the first real scheduled run from manual publication checks. Scheduler activation is confirmed; regular hourly execution is still being observed.

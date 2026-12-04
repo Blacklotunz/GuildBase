@@ -80,3 +80,11 @@ No run with `event=schedule` created after the 15:23 UTC hourly-schedule merge w
 nominal cron point is 16:17 UTC / 17:17 Europe/Rome. The earlier scheduled run under the previous configuration and all
 manual validations above are explicitly not counted as evidence of the first new hourly scheduled run. Observe that
 first real scheduled run separately, including publication status, retained request counts, collector-step duration and 429s.
+
+
+## Update - 4 December 2026: scheduled activation confirmed
+
+The first successful post-change run is [47301872468](https://github.com/mbarisione/GuildBase/actions/runs/47301872468), **event `schedule`**, created at 08:56:07 UTC / 09:56:07 Rome, source `2193e1a`.
+Collection took 45 seconds: 17 members, 95 recorded data requests (69 dynamic / 26 static), zero HTTP 429; the 12 expected below-level-10 404s remain explicitly classified. State recovery, retention/deletion, build and Pages publication succeeded.
+This supersedes the pending observation above. It proves activation, not regular hourly execution. Manual runs remain separate evidence.
+See [the production release record](pr16-production-release.md) for the later PR #16 release run, deployed version and checks.
