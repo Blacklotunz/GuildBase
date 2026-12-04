@@ -1293,6 +1293,11 @@ function renderAuction() {
       }
       const body = node("div", "auction-item-body");
       body.append(node("h3", null, item.name), node("small", "muted", "ID " + item.id));
+      const ahPrice = node("a", "auction-ahprice", "Apri su AHPrice");
+      ahPrice.href = "https://ahprice.com/item/" + encodeURIComponent(String(item.id));
+      ahPrice.target = "_blank";
+      ahPrice.rel = "noopener noreferrer";
+      body.append(ahPrice);
       if (target.id === "auction-results" && item.retained_query && item.retained_query !== auction.query)
         body.append(node("small", "availability", "Risultato precedente per " + item.retained_query));
       if (item.kind === "empty")
