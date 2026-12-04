@@ -24,7 +24,7 @@ class Client:
 
 
 def state():
-    return {"members": {"1": {"last_seen_at": iso(NOW), "primary_professions": [{"known_recipes": [{"id": 900}]}], "equipment": [{"item_id": 910}]}}, "events": [], "scans": []}
+    return {"members": {"1": {"last_seen_at": iso(NOW), "freshness": {"professions": iso(NOW), "equipment": iso(NOW)}, "primary_professions": [{"known_recipes": [{"id": 900}]}], "equipment": [{"item_id": 910}]}}, "events": [], "scans": []}
 
 
 def refresh(s, c, now, config=None):

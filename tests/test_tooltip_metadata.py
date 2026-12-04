@@ -22,6 +22,7 @@ class TooltipMetadataTests(unittest.TestCase):
         self.assertNotIn("combat_stats_checked", s["craftable_item_details"]["2840"])
         s = json.loads(json.dumps(s))
         prune_state(s, NOW + timedelta(days=2), 23)
+        self.assertTrue(s["members"]["1"]["primary_professions"][0]["known_recipes"])
         c.calls.clear()
         refresh(s, c, NOW + timedelta(days=2))
         self.assertEqual(c.calls, [])
@@ -55,7 +56,10 @@ class TooltipMetadataTests(unittest.TestCase):
         self.assertEqual(current["combat_stats_status"], "unavailable")
         c.payloads["/data/wow/item/910"] = None
         refresh(s, c, NOW + timedelta(days=31))
+        current = s["craftable_item_details"]["910"]
         self.assertEqual(current["stats"], original["stats"])
+        self.assertEqual(current["combat_stats_status"], "unavailable")
+        self.assertEqual(current["combat_stats_observed_at"], original["combat_stats_observed_at"])
 
     def test_nested_allowlist_zero_missing_and_expiry(self):
         s, c = state(), Client();refresh(s, c, NOW)
@@ -82,3 +86,11 @@ class TooltipMetadataTests(unittest.TestCase):
             before=len(c.calls);refresh_craftable_details(s,c,NOW+timedelta(hours=hour),3,[]);counts.append(len(c.calls)-before)
         self.assertEqual(counts,[3,3,3,0])
         self.assertEqual(len({x[0] for x in c.calls}),9)
+
+    def test_nested_requirements_and_stable_stat_identifiers_survive_allowlist(self):
+        fields, status = combat_metadata({"preview_item":{"requirements":{"level":{"value":5}},"level":{"value":12},"stats":[{"type":{"id":7,"type":"STAMINA","name":"Stamina"},"value":3}]}})
+        self.assertEqual(status,"available")
+        self.assertEqual(fields["required_level"],5)
+        self.assertEqual(fields["stats"],[{"name":"Stamina","value":3,"id":7,"type":"STAMINA"}])
+        s,c=state(),Client();refresh(s,c,NOW);s["craftable_item_details"]["910"].update(fields);prune_state(s,NOW,23)
+        self.assertEqual(s["craftable_item_details"]["910"]["stats"],fields["stats"])

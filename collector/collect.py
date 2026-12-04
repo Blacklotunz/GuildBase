@@ -413,6 +413,14 @@ def item_combat_stats(payload: dict[str, Any]) -> dict[str, Any]:
         if value is not None:
             result[field] = value
 
+    if "required_level" not in result:
+        for source in sources:
+            requirements = source.get("requirements")
+            value = requirements.get("level") if isinstance(requirements, dict) else None
+            value = value.get("value") if isinstance(value, dict) else value
+            if type(value) is int and value >= 0:
+                result["required_level"] = value
+                break
     for source in sources:
         inventory_type = source.get("inventory_type")
         if isinstance(inventory_type, dict):
@@ -433,11 +441,18 @@ def item_combat_stats(payload: dict[str, Any]) -> dict[str, Any]:
             if isinstance(stat_type, dict):
                 label = stat_type.get("name") or stat_type.get("type") or stat_type.get("key")
             else:
-                label = stat_type or stat.get("name") or stat.get("key")
+                label = stat.get("name") or stat_type or stat.get("key")
             value = stat.get("value", stat.get("amount"))
             if (isinstance(label, str) and label.strip() and type(value) in (int, float)
                     and math.isfinite(value)):
-                stats.append({"name": label.strip(), "value": value})
+                entry = {"name": label.strip(), "value": value}
+                identifier = stat_type.get("id") if isinstance(stat_type, dict) else stat.get("id")
+                type_key = stat_type.get("type") if isinstance(stat_type, dict) else stat_type
+                if type(identifier) is int and identifier >= 0:
+                    entry["id"] = identifier
+                if isinstance(type_key, str) and type_key.strip():
+                    entry["type"] = type_key.strip()
+                stats.append(entry)
         result["stats"] = stats
         break
     return result
@@ -567,6 +582,8 @@ def refresh_craftable_details(state, client, now, max_requests, requests, config
             old = item_cache.get(str(item_id), {})
             if data is None:
                 item_cache[str(item_id)] = metadata_failed(old, now)
+                if item_id in crafted_item_ids:
+                    item_cache[str(item_id)].update(combat_stats_checked=bool(old.get("combat_stats_checked")), combat_stats_status="unavailable", combat_stats_checked_at=iso(now))
                 if rate_limited or attempted >= max_requests or time.monotonic() - started > 90:
                     break
                 continue
