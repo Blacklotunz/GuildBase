@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {handle,cleanup} from '../backend/worker.mjs';
+const {handle,cleanup}=await import(process.env.GUILDBASE_WORKER_MODULE||'../backend/worker.mjs');
 import {localDB} from '../backend/local-db.mjs';
 import {agendaSlots,romeStart} from '../backend/calendar.mjs';
 const NOW=new Date('2026-11-30T16:00:00Z');
