@@ -1371,7 +1371,8 @@ function renderAuction() {
   }
   const savedItems = new Map(auction.favorites.map((item) => [item.id, { ...item }]));
   for (const watch of auction.watches) {
-    const known = savedItems.get(watch.item_id) ||
+    const known =
+      savedItems.get(watch.item_id) ||
       [...auction.results, ...auction.favorites].find((item) => item.id === watch.item_id);
     savedItems.set(watch.item_id, {
       ...known,
